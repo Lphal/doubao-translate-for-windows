@@ -130,6 +130,9 @@ internal static class NativeMethods
 
     public const uint SM_CYDOUBLECLK = 37;
 
+    /// <summary>系统推荐的小图标尺寸（随显示器 DPI 变化：16 / 24 / 32 …），托盘图标按它取最清晰的帧。</summary>
+    public const int SM_CXSMICON = 49;
+
     public const uint SHGFI_ICON = 0x000000100;
 
     public const uint SHGFI_SMALLICON = 0x000000001;

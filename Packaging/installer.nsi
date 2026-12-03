@@ -13,6 +13,12 @@ SetCompressorDictSize 64
 CRCCheck on
 RequestExecutionLevel user
 
+; 高分屏适配：让安装向导自己按 DPI 渲染，避免 Windows 把整个窗口按位图拉伸而发虚。
+; dpiAware 供旧系统使用，dpiAwareness（Win10 1607+）优先，支持跨不同缩放显示器。
+ManifestDPIAware true
+ManifestDPIAwareness PerMonitorV2
+ManifestSupportedOS all
+
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 
