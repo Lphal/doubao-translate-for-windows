@@ -33,7 +33,7 @@ public sealed class TrayIconController : IDisposable
         {
             Style = (Style)Application.Current.FindResource("AppContextMenuStyle"),
         };
-        menu.Items.Add(CreateItem(Icons.ChromeBackToWindow, "打开翻译窗口", coordinator.OpenMainWindow));
+        menu.Items.Add(CreateItem(Icons.OpenWindow, "打开翻译窗口", coordinator.OpenMainWindow));
         menu.Items.Add(new Separator());
         menu.Items.Add(CreateItem(Icons.SelectAll, "翻译当前选区", coordinator.TranslateCurrentSelection));
         menu.Items.Add(CreateItem(Icons.Paste, "翻译剪贴板", coordinator.TranslateClipboard));

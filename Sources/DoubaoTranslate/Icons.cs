@@ -31,7 +31,9 @@ public static class Icons
     public const string Paste = "\uE77F";
     public const string PowerButton = "\uE7E8";
     public const string SelectAll = "\uE8B3";
-    public const string ChromeBackToWindow = "\uE92C";
+
+    /// <summary>窗口+外跳箭头，对应 Segoe 的 OpenInNewWindow，用于“打开翻译窗口”。</summary>
+    public const string OpenWindow = "\uE8A7";
 
     /// <summary>“文 A”翻译图标，对应 SF Symbol 的 translate。</summary>
     public static readonly Geometry Translate = Geometry.Parse(

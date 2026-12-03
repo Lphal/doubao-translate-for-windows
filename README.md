@@ -24,7 +24,7 @@ macOS 版 [豆包翻译](../doubao-translate-for-mac) 的 Windows 原生移植�
 
 ```powershell
 .\Packaging\build-installer.ps1
-# 输出：dist\DoubaoTranslate-Setup-1.1.0-x64.exe
+# 输出：dist\DoubaoTranslate-Setup-1.2.0-x64.exe
 ```
 
 安装包的行为：
@@ -70,7 +70,7 @@ dotnet test
 | --- | --- | --- |
 | 权限 | 需要“辅助功能”授权 | 无需授权，直接使用 UI Automation |
 | 全局快捷键 | ⌥D / ⌃⌥T / ⇧⌘T / ⌘↩ | Alt+D / Ctrl+Alt+T / Ctrl+Shift+T / Ctrl+Enter |
-| 菜单栏 | 菜单栏“译”图标 | 托盘图标（左右键都弹出菜单） |
+| 菜单栏 | 菜单栏“译”图标 | 托盘图标（左键打开主窗口，右键弹菜单） |
 | 划词黑名单 | 按 Bundle ID | 按进程可执行文件名（如 `code.exe`） |
 | 登录 | WKWebView + Cookie Store | WebView2 + CookieManager |
 | 朗读 | AVSpeechSynthesizer | System.Speech |

@@ -17,7 +17,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
-$version = '1.1.0'
+$version = '1.2.0'
 $distDir = Join-Path $root "dist\$Configuration"
 $setupPath = Join-Path $root "dist\DoubaoTranslate-Setup-$version-x64.exe"
 
