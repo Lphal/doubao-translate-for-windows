@@ -24,7 +24,7 @@ macOS 版 [豆包翻译](../doubao-translate-for-mac) 的 Windows 原生移植�
 
 ```powershell
 .\Packaging\build-installer.ps1
-# 输出：dist\DoubaoTranslate-Setup-1.0.0-x64.exe
+# 输出：dist\DoubaoTranslate-Setup-1.1.0-x64.exe
 ```
 
 安装包的行为：
