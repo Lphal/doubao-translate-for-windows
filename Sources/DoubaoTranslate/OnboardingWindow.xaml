@@ -1,0 +1,94 @@
+<Window x:Class="DoubaoTranslate.OnboardingWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="开始使用豆包翻译"
+        Width="540"
+        Height="410"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        ShowInTaskbar="False"
+        Background="{DynamicResource WindowBackgroundBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        Loaded="OnWindowLoaded"
+        Closing="OnWindowClosing">
+    <!--
+      对应 Mac 版的 OnboardingView。Windows 上读取选区不需要辅助功能授权，
+      所以只剩“登录豆包账号”一步。
+    -->
+    <Grid Margin="28">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel>
+            <TextBlock Text="开始使用豆包翻译" FontSize="24" FontWeight="Bold" />
+            <TextBlock Text="登录豆包账号后即可跨应用划词翻译。"
+                       FontSize="13"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       Margin="0,5,0,22" />
+        </StackPanel>
+
+        <Border Grid.Row="1"
+                Background="{DynamicResource SurfaceBackgroundBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="16"
+                SnapsToDevicePixels="True">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Border x:Name="stepBadge"
+                        Width="30"
+                        Height="30"
+                        CornerRadius="15"
+                        Background="{DynamicResource AccentFaintBrush}"
+                        VerticalAlignment="Top">
+                    <TextBlock x:Name="stepBadgeContent"
+                               FontSize="13"
+                               FontWeight="Bold"
+                               Foreground="{DynamicResource AccentBrush}"
+                               Text="1"
+                               TextAlignment="Center" />
+                </Border>
+
+                <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Top">
+                    <TextBlock Text="登录豆包账号" FontSize="14" FontWeight="SemiBold" />
+                    <TextBlock Text="使用已有豆包账号和额度，登录信息只保存在本应用。"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               Margin="0,4,0,0"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+
+                <Button x:Name="stepButton"
+                        Grid.Column="2"
+                        Style="{StaticResource BorderedButtonStyle}"
+                        Content="登录"
+                        VerticalAlignment="Top"
+                        Click="OnStepClicked" />
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="3">
+            <Button Content="稍后设置"
+                    Style="{StaticResource SecondaryButtonStyle}"
+                    HorizontalAlignment="Left"
+                    Click="OnLaterClicked" />
+            <Button x:Name="startButton"
+                    Content="开始使用"
+                    Style="{StaticResource PrimaryButtonStyle}"
+                    HorizontalAlignment="Right"
+                    Click="OnStartClicked" />
+        </Grid>
+    </Grid>
+</Window>

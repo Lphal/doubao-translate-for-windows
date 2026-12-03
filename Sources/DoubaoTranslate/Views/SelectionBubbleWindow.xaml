@@ -1,0 +1,42 @@
+<Window x:Class="DoubaoTranslate.Views.SelectionBubbleWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:DoubaoTranslate"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        SizeToContent="Manual"
+        Width="34"
+        Height="34"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <!-- 划词后出现的“翻译”小气泡，对应 Mac 版的 SelectionBubbleView。 -->
+    <Border x:Name="surface"
+            Margin="1"
+            CornerRadius="8"
+            Background="{DynamicResource MaterialBrush}"
+            BorderBrush="{DynamicResource WindowBorderBrush}"
+            BorderThickness="1"
+            Cursor="Hand"
+            ToolTip="翻译"
+            MouseLeftButtonUp="OnSurfaceClick">
+        <!--
+          划词图标是一张单色 PNG（黑色线条 + alpha）。用 OpacityMask 着色，
+          这样浅色/深色主题下都会跟随前景色，不会在深色任务栏背景上消失。
+        -->
+        <Rectangle Width="16"
+                   Height="16"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   Fill="{DynamicResource TextPrimaryBrush}">
+            <Rectangle.OpacityMask>
+                <ImageBrush ImageSource="pack://application:,,,/DoubaoTranslate;component/Assets/translate.png"
+                            Stretch="Uniform" />
+            </Rectangle.OpacityMask>
+        </Rectangle>
+    </Border>
+</Window>

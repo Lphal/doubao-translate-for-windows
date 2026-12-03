@@ -1,0 +1,32 @@
+<UserControl x:Class="DoubaoTranslate.Controls.AutoHeightTextEditor"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Focusable="False">
+    <!--
+      高度随内容自适应的输入框（对应 Mac 版的 AutoHeightTextEditor）。
+      粘贴进来的富文本保留格式，以便提取出 Markdown 一并送给翻译服务。
+    -->
+    <Grid>
+        <TextBlock x:Name="placeholder"
+                   Text="输入或粘贴要翻译的文字"
+                   FontSize="{Binding FontSize, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                   Foreground="{DynamicResource TextTertiaryBrush}"
+                   Margin="3,3,0,0"
+                   IsHitTestVisible="False" />
+
+        <ScrollViewer x:Name="scroller"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      Focusable="False">
+            <RichTextBox x:Name="editor"
+                         Style="{StaticResource PlainRichTextBoxStyle}"
+                         AcceptsReturn="True"
+                         UndoLimit="200"
+                         VerticalAlignment="Top"
+                         TextChanged="OnEditorTextChanged"
+                         PreviewKeyDown="OnEditorPreviewKeyDown"
+                         GotKeyboardFocus="OnEditorGotFocus"
+                         LostKeyboardFocus="OnEditorLostFocus" />
+        </ScrollViewer>
+    </Grid>
+</UserControl>

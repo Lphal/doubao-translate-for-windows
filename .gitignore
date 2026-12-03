@@ -1,0 +1,11 @@
+bin/
+obj/
+dist/
+.vs/
+TestResults/
+.zcode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*_wpftmp.csproj

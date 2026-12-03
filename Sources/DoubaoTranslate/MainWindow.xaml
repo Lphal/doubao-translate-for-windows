@@ -1,0 +1,180 @@
+<Window x:Class="DoubaoTranslate.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:DoubaoTranslate.Controls"
+        Title="豆包翻译"
+        Width="480"
+        Height="500"
+        MinWidth="460"
+        MinHeight="470"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource WindowBackgroundBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
+        Loaded="OnWindowLoaded"
+        Activated="OnWindowActivated"
+        Closing="OnWindowClosing">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 标题栏：翻译 / 服务商 / 置顶 / 设置 -->
+        <Grid Margin="20,14,20,10">
+            <TextBlock Text="翻译"
+                       FontSize="22"
+                       FontWeight="Bold"
+                       VerticalAlignment="Center" />
+            <StackPanel Orientation="Horizontal"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center">
+                <controls:ProviderMenu Margin="0,0,8,0" />
+                <Button x:Name="pinButton"
+                        Style="{StaticResource HeaderIconButtonStyle}"
+                        Click="OnPinClicked">
+                    <TextBlock x:Name="pinIcon" Style="{StaticResource IconTextStyle}" FontSize="13" />
+                </Button>
+                <Button Style="{StaticResource HeaderIconButtonStyle}"
+                        ToolTip="设置"
+                        Click="OnSettingsClicked">
+                    <TextBlock Style="{StaticResource IconTextStyle}" Text="&#xE713;" FontSize="13" />
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <Rectangle Grid.Row="1" Height="1" Fill="{DynamicResource DividerBrush}" />
+
+        <ScrollViewer Grid.Row="2"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      Padding="16"
+                      Focusable="False">
+            <StackPanel>
+
+                <!-- 登录提示（Windows 无需辅助功能授权，因此只保留登录这一种横幅） -->
+                <Border x:Name="loginBanner"
+                        CornerRadius="8"
+                        Padding="12"
+                        Margin="0,0,0,14"
+                        Background="{DynamicResource AccentBannerBrush}"
+                        Visibility="Collapsed">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0"
+                                   Style="{StaticResource IconTextStyle}"
+                                   Text="&#xE77B;"
+                                   FontSize="15"
+                                   Foreground="{DynamicResource AccentBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,10,0" />
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="需要登录豆包账号"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                            <TextBlock Text="登录信息仅保存在本应用自己的 WebView2 数据中。"
+                                       FontSize="10"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       Margin="0,1,0,0" />
+                        </StackPanel>
+
+                        <Button Grid.Column="2"
+                                Style="{StaticResource BorderedButtonStyle}"
+                                Content="登录"
+                                VerticalAlignment="Center"
+                                Margin="10,0,0,0"
+                                Click="OnLoginRequested" />
+                    </Grid>
+                </Border>
+
+                <controls:LanguageSelectionBar Margin="0,0,0,14" />
+
+                <!-- 原文 -->
+                <StackPanel Margin="0,0,0,14">
+                    <Grid Margin="0,0,0,8">
+                        <TextBlock Text="原文" Style="{StaticResource FieldLabelStyle}" />
+                        <TextBlock x:Name="counterLabel"
+                                   HorizontalAlignment="Right"
+                                   FontFamily="Consolas"
+                                   FontSize="10"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   VerticalAlignment="Center" />
+                    </Grid>
+
+                    <Border Background="{DynamicResource SurfaceBackgroundBrush}"
+                            CornerRadius="8"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            Padding="8">
+                        <controls:AutoHeightTextEditor x:Name="editor"
+                                                       FontSize="14"
+                                                       MinHeight="38"
+                                                       Text="{Binding SourceText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                       MaxVisibleHeight="{Binding InputMaxVisibleHeight}"
+                                                       TranslateRequested="OnTranslateRequested" />
+                    </Border>
+
+                    <Grid Margin="0,8,0,0">
+                        <Button x:Name="clearButton"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                HorizontalAlignment="Left"
+                                Click="OnClearClicked">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource IconTextStyle}"
+                                           Text="&#xE711;"
+                                           FontSize="9"
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Text="清空" Margin="3,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="translateButton"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                HorizontalAlignment="Right"
+                                Click="OnTranslateClicked">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="翻译" VerticalAlignment="Center" />
+                                <TextBlock Style="{StaticResource IconTextStyle}"
+                                           Text="&#xE74B;"
+                                           FontSize="11"
+                                           Margin="6,0,0,0" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </StackPanel>
+
+                <!-- 译文 -->
+                <StackPanel>
+                    <Grid Margin="0,0,0,8">
+                        <TextBlock Text="译文" Style="{StaticResource FieldLabelStyle}" />
+                        <TextBlock Text="{Binding TargetDisplayName}"
+                                   HorizontalAlignment="Right"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   VerticalAlignment="Center" />
+                    </Grid>
+                    <Border Background="{DynamicResource SurfaceBackgroundBrush}"
+                            CornerRadius="8"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            Padding="12"
+                            MinHeight="38">
+                        <controls:TranslationResultContent Origin="Input"
+                                                            ResultTextMaxVisibleHeight="{Binding OutputMaxVisibleHeight}"
+                                                            LoginRequested="OnLoginRequested" />
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Window>

@@ -1,0 +1,21 @@
+<UserControl x:Class="DoubaoTranslate.Controls.SelectableText"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Focusable="False">
+    <!--
+      高度随内容自适应的可选文本视图（对应 Mac 版的 SelectableText / AutoHeightTextView）：
+      内容不超过 MaxVisibleHeight 时撑高，超过后固定高度并在内部滚动。
+      外层 ScrollViewer 负责滚动与限高，内层 RichTextBox 自己不滚动。
+    -->
+    <ScrollViewer x:Name="scroller"
+                  VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled"
+                  Focusable="False">
+        <RichTextBox x:Name="viewer"
+                     Style="{StaticResource PlainRichTextBoxStyle}"
+                     IsReadOnly="True"
+                     IsReadOnlyCaretVisible="False"
+                     IsDocumentEnabled="True"
+                     VerticalAlignment="Top" />
+    </ScrollViewer>
+</UserControl>

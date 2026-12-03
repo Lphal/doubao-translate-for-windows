@@ -1,0 +1,93 @@
+<UserControl x:Class="DoubaoTranslate.Controls.TranslationResultContent"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:DoubaoTranslate"
+             xmlns:controls="clr-namespace:DoubaoTranslate.Controls"
+             x:Name="root"
+             Focusable="False">
+    <!-- 对应 Mac 版的 TranslationResultContent：加载 / 成功 / 出错 / 空四种状态。 -->
+    <Grid>
+
+        <StackPanel x:Name="loadingState"
+                    Visibility="Collapsed"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    MinHeight="76">
+            <controls:Spinner x:Name="spinner"
+                              Width="14"
+                              Height="14"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center" />
+            <TextBlock Text="正在翻译…"
+                       FontSize="12"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       HorizontalAlignment="Center"
+                       Margin="0,8,0,0" />
+        </StackPanel>
+
+        <StackPanel x:Name="successState" Visibility="Collapsed" Margin="0,2">
+            <controls:SelectableText x:Name="resultText"
+                                     FontSize="15"
+                                     MinHeight="38"
+                                     VerticalAlignment="Top" />
+            <TextBlock x:Name="detectedLabel"
+                       FontSize="10"
+                       Foreground="{DynamicResource TextTertiaryBrush}"
+                       Margin="0,10,0,0"
+                       Visibility="Collapsed" />
+            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                <Button x:Name="copyButton"
+                        Style="{StaticResource IconActionButtonStyle}"
+                        ToolTip="复制译文"
+                        Click="OnCopyClicked">
+                    <TextBlock x:Name="copyIcon" Style="{StaticResource IconTextStyle}" Text="&#xE8C8;" FontSize="12" />
+                </Button>
+                <Button x:Name="speakButton"
+                        Style="{StaticResource IconActionButtonStyle}"
+                        ToolTip="朗读译文"
+                        Margin="6,0,0,0"
+                        Click="OnSpeakClicked">
+                    <TextBlock Style="{StaticResource IconTextStyle}" Text="&#xE995;" FontSize="12" />
+                </Button>
+                <Button x:Name="retranslateButton"
+                        Style="{StaticResource IconActionButtonStyle}"
+                        ToolTip="重新翻译"
+                        Margin="6,0,0,0"
+                        Click="OnRetranslateClicked">
+                    <TextBlock Style="{StaticResource IconTextStyle}" Text="&#xE72C;" FontSize="12" />
+                </Button>
+            </StackPanel>
+        </StackPanel>
+
+        <StackPanel x:Name="errorState" Visibility="Collapsed">
+            <controls:ErrorBanner x:Name="errorBanner" />
+            <Button x:Name="loginButton"
+                    Style="{StaticResource PrimaryButtonStyle}"
+                    Content="登录豆包"
+                    HorizontalAlignment="Left"
+                    Margin="0,10,0,0"
+                    Visibility="Collapsed"
+                    Click="OnLoginClicked" />
+        </StackPanel>
+
+        <StackPanel x:Name="emptyState"
+                    Visibility="Collapsed"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    MinHeight="76">
+            <Path Data="{x:Static local:Icons.Quote}"
+                  Fill="{DynamicResource TextTertiaryBrush}"
+                  Width="16"
+                  Height="16"
+                  Stretch="Uniform"
+                  HorizontalAlignment="Center" />
+            <TextBlock Text="输入后自动翻译，或选中任意应用中的文字"
+                       FontSize="12"
+                       TextWrapping="Wrap"
+                       TextAlignment="Center"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       HorizontalAlignment="Center"
+                       Margin="0,7,0,0" />
+        </StackPanel>
+    </Grid>
+</UserControl>

@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>DoubaoTranslate</RootNamespace>
+    <AssemblyName>DoubaoTranslate</AssemblyName>
+    <StartupObject>DoubaoTranslate.App</StartupObject>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);XAML0419</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="H.NotifyIcon.Wpf" Version="2.4.1" />
+    <PackageReference Include="Markdig" Version="1.6.0" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+    <PackageReference Include="System.Speech" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DoubaoTranslateCore\DoubaoTranslateCore.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 作为 WPF 资源打包，供 pack:// 形式的 URI 引用（托盘图标、划词图标、服务商品牌图标）。 -->
+    <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\translate.png" />
+    <Resource Include="Assets\doubao_avatar.png" />
+    <Resource Include="Assets\huoshan_logo.png" />
+  </ItemGroup>
+
+</Project>
