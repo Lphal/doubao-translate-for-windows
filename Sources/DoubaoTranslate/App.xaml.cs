@@ -29,6 +29,12 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        if (SelectionAutomationWorker.IsWorkerRequest(e.Args))
+        {
+            Shutdown(SelectionAutomationWorker.Run(e.Args));
+            return;
+        }
+
         singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out var createdNew);
         if (!createdNew)
         {

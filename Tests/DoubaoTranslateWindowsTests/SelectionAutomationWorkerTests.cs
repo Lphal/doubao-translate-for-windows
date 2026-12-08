@@ -1,0 +1,57 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+using DoubaoTranslate;
+using Xunit;
+
+namespace DoubaoTranslateWindowsTests;
+
+public sealed class SelectionAutomationWorkerTests
+{
+    [Fact]
+    public void WorkerResponseCanDeserializeTextAndCoordinates()
+    {
+        var responseType = typeof(App).Assembly.GetType("DoubaoTranslate.SelectionAutomationWorker+WorkerCapture", throwOnError: true)!;
+        var response = JsonSerializer.Deserialize("{\"Text\":\"你好\",\"Left\":10,\"Top\":20,\"Right\":30,\"Bottom\":40}", responseType);
+
+        Assert.NotNull(response);
+        Assert.Equal("你好", responseType.GetProperty("Text")!.GetValue(response));
+        Assert.Equal(30, responseType.GetProperty("Right")!.GetValue(response));
+    }
+
+    [Fact]
+    public async Task WorkerRejectsStaleWindowWithoutStartingApplication()
+    {
+        var executable = Path.ChangeExtension(typeof(App).Assembly.Location, ".exe");
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            StandardOutputEncoding = Encoding.UTF8,
+        };
+        foreach (var argument in new[] { "--selection-uia-worker", "1", "1", "0", "0", "0" })
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using var process = Process.Start(start)!;
+        try
+        {
+            var output = process.StandardOutput.ReadToEndAsync();
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal(0, process.ExitCode);
+            Assert.Equal("null", await output);
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+        }
+    }
+}

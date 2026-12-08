@@ -5,11 +5,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <Deterministic>true</Deterministic>
-    <Version>1.2.2</Version>
-    <AssemblyVersion>1.2.2.0</AssemblyVersion>
-    <FileVersion>1.2.2.0</FileVersion>
-    <InformationalVersion>1.2.2</InformationalVersion>
-    <!-- 文件属性里只显示 1.2.2，不追加 git commit 哈希。 -->
+    <Version>1.2.3</Version>
+    <!-- 文件属性只显示版本号，不追加 git commit 哈希。 -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>豆包翻译</Product>
     <Company>com.local.doubaotranslate</Company>

@@ -17,9 +17,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
-$version = '1.2.2'
 $distDir = Join-Path $root "dist\$Configuration"
-$setupPath = Join-Path $root "dist\DoubaoTranslate-Setup-$version-x64.exe"
 
 function Find-Makensis {
     if ($NsisDir) {
@@ -58,6 +56,15 @@ if (-not (Test-Path (Join-Path $distDir 'DoubaoTranslate.exe'))) {
     throw "发布目录不存在或缺少 DoubaoTranslate.exe：$distDir"
 }
 
+# 安装包版本取自实际发布文件，避免 SkipPublish 使用错误的版本号。
+$application = Get-Item (Join-Path $distDir 'DoubaoTranslate.exe')
+$version = $application.VersionInfo.ProductVersion
+$fileVersion = $application.VersionInfo.FileVersion
+if ($version -notmatch '^\d+\.\d+\.\d+$' -or $fileVersion -notmatch '^\d+\.\d+\.\d+\.\d+$') {
+    throw "发布文件的版本号无效：ProductVersion=$version，FileVersion=$fileVersion"
+}
+$setupPath = Join-Path $root "dist\DoubaoTranslate-Setup-$version-x64.exe"
+
 # 2. 许可声明（安装向导的许可页需要）
 if (-not (Test-Path (Join-Path $PSScriptRoot 'license.rtf'))) {
     & (Join-Path $PSScriptRoot 'make-license.ps1')
@@ -66,7 +73,7 @@ if (-not (Test-Path (Join-Path $PSScriptRoot 'license.rtf'))) {
 # 3. 编译安装包
 Push-Location $PSScriptRoot
 try {
-    & $makensis /V2 installer.nsi
+    & $makensis /V2 "/DPRODUCT_VERSION=$version" "/DPRODUCT_FILE_VERSION=$fileVersion" "/DSOURCE_DIR=$distDir" installer.nsi
     if ($LASTEXITCODE -ne 0) {
         throw "makensis 失败（退出码 $LASTEXITCODE）"
     }

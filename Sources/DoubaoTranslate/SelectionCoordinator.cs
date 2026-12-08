@@ -132,16 +132,19 @@ public sealed class SelectionCoordinator : IDisposable
 
     public void TranslateCurrentSelection()
     {
-        _ = GuardedAsync(TranslateCurrentSelectionAsync, "翻译当前选区");
+        pendingCaptureCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        pendingCaptureCts = cts;
+        _ = GuardedAsync(() => TranslateCurrentSelectionAsync(cts.Token), "翻译当前选区");
     }
 
-    private async Task TranslateCurrentSelectionAsync()
+    private async Task TranslateCurrentSelectionAsync(CancellationToken cancellationToken)
     {
         var capture = await SelectionReader.CaptureWithFallbackAsync(
             preferredAnchor: null,
             allowCopyFallback: true,
-            CancellationToken.None);
-        if (capture is not null)
+            cancellationToken);
+        if (!cancellationToken.IsCancellationRequested && capture is not null)
         {
             Translate(capture.Value, showResultImmediately: true);
         }
@@ -170,6 +173,9 @@ public sealed class SelectionCoordinator : IDisposable
         try
         {
             await action();
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception error)
         {

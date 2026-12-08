@@ -15,7 +15,9 @@ using DoubaoTranslateCore;
 namespace DoubaoTranslate;
 
 /// <summary>一次划词读取的结果；锚点是物理像素矩形，用作气泡和结果浮窗的定位参照。</summary>
-public readonly record struct SelectionCapture(string Text, NativeRect Anchor, string? FormattedText = null);
+public readonly record struct SelectionCapture(
+    string Text, NativeRect Anchor, string? FormattedText = null,
+    IntPtr SourceWindow = default, uint SourceProcessId = 0);
 
 /// <summary>
 /// 跨应用读取选中的文字，对应 Mac 版的 SelectionReader.swift。
@@ -48,7 +50,7 @@ public static class SelectionReader
         "winword", "wps",
     };
 
-    private readonly record struct ForegroundApp(IntPtr Window, uint ProcessId, string ProcessName);
+    internal readonly record struct ForegroundApp(IntPtr Window, uint ProcessId, string ProcessName);
 
     private readonly record struct ClipboardContent(string? Text, string? Rtf, string? Html);
 
@@ -66,15 +68,27 @@ public static class SelectionReader
             return null;
         }
 
-        // UI Automation 是跨进程 COM 调用，目标应用卡住时会阻塞，放到线程池上执行。
+        return (await CaptureAutomationAsync(app, preferredAnchor, cancellationToken)).Capture;
+    }
+
+    private static async Task<SelectionAutomationWorker.Result> CaptureAutomationAsync(
+        ForegroundApp app, NativePoint? preferredAnchor, CancellationToken cancellationToken)
+    {
         var started = Stopwatch.GetTimestamp();
-        var capture = await Task.Run(() => CaptureUsingAutomation(app, preferredAnchor), cancellationToken);
+        var result = await SelectionAutomationWorker.CaptureAsync(app, preferredAnchor, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!IsForegroundApp(app))
+        {
+            return new SelectionAutomationWorker.Result(null, true);
+        }
         var elapsed = Stopwatch.GetElapsedTime(started);
         if (elapsed > TimeSpan.FromMilliseconds(500))
         {
-            AppLog.Info($"UI Automation 选区读取耗时 {elapsed.TotalMilliseconds:F0} ms，成功={capture is not null}。");
+            AppLog.Info($"UI Automation 选区读取耗时 {elapsed.TotalMilliseconds:F0} ms，成功={result.Capture is not null}。");
         }
-        return capture;
+        return result.Capture is { } capture
+            ? result with { Capture = capture with { SourceWindow = app.Window, SourceProcessId = app.ProcessId } }
+            : result;
     }
 
     /// <summary>
@@ -86,18 +100,22 @@ public static class SelectionReader
         bool allowCopyFallback,
         CancellationToken cancellationToken)
     {
-        var capture = await CaptureAsync(preferredAnchor, cancellationToken);
-        if (capture is not null)
+        if (GetForegroundApp() is not { } originalApp)
+        {
+            return null;
+        }
+        var attempt = await CaptureAutomationAsync(originalApp, preferredAnchor, cancellationToken);
+        if (attempt.Capture is { } capture)
         {
             return capture;
         }
 
-        if (GetForegroundApp() is not { } app || !FallbackProcessNames.Contains(app.ProcessName))
+        if (!IsForegroundApp(originalApp) || !FallbackProcessNames.Contains(originalApp.ProcessName))
         {
             return null;
         }
 
-        for (var attempt = 0; attempt < 2; attempt++)
+        for (var retry = 0; retry < 2 && allowCopyFallback && !attempt.Failed; retry++)
         {
             try
             {
@@ -107,10 +125,14 @@ public static class SelectionReader
             {
                 return null;
             }
-            capture = await CaptureAsync(preferredAnchor, cancellationToken);
-            if (capture is not null)
+            attempt = await CaptureAutomationAsync(originalApp, preferredAnchor, cancellationToken);
+            if (!IsForegroundApp(originalApp))
             {
-                return capture;
+                return null;
+            }
+            if (attempt.Capture is { } retryCapture)
+            {
+                return retryCapture;
             }
         }
 
@@ -118,7 +140,7 @@ public static class SelectionReader
         {
             return null;
         }
-        return await CaptureViaCopyAsync(preferredAnchor, cancellationToken);
+        return await CaptureViaCopyAsync(preferredAnchor, cancellationToken, originalApp);
     }
 
     /// <summary>
@@ -134,13 +156,15 @@ public static class SelectionReader
             return capture;
         }
 
-        if (GetForegroundApp() is not { } app || !FallbackProcessNames.Contains(app.ProcessName))
+        if (capture.SourceWindow == IntPtr.Zero ||
+            GetForegroundApp() is not { } app || !FallbackProcessNames.Contains(app.ProcessName) ||
+            app.Window != capture.SourceWindow || app.ProcessId != capture.SourceProcessId)
         {
             return capture;
         }
 
         var anchorPoint = new NativePoint(capture.Anchor.Left, capture.Anchor.Top);
-        if (await CaptureViaCopyAsync(anchorPoint, cancellationToken) is not { } copied ||
+        if (await CaptureViaCopyAsync(anchorPoint, cancellationToken, app) is not { } copied ||
             !SelectionRichText.MatchesSelection(copied.Text, capture.Text))
         {
             return capture;
@@ -192,10 +216,25 @@ public static class SelectionReader
         }
     }
 
-    private static SelectionCapture? CaptureUsingAutomation(ForegroundApp app, NativePoint? preferredAnchor)
+    private static bool IsForegroundApp(ForegroundApp app)
+    {
+        var window = NativeMethods.GetForegroundWindow();
+        if (window != app.Window)
+        {
+            return false;
+        }
+        NativeMethods.GetWindowThreadProcessId(window, out var processId);
+        return processId == app.ProcessId;
+    }
+
+    internal static SelectionCapture? CaptureUsingAutomation(ForegroundApp app, NativePoint? preferredAnchor)
     {
         try
         {
+            if (!IsForegroundApp(app))
+            {
+                return null;
+            }
             var element = FindTargetElement(app);
             if (element is null || element.Current.IsPassword)
             {
@@ -219,7 +258,9 @@ public static class SelectionReader
                 return null;
             }
 
-            return new SelectionCapture(text, BoundingRectangle(ranges) ?? MouseAnchor(preferredAnchor));
+            return IsForegroundApp(app)
+                ? new SelectionCapture(text, BoundingRectangle(ranges) ?? MouseAnchor(preferredAnchor))
+                : null;
         }
         catch (Exception error) when (error is ElementNotAvailableException or InvalidOperationException or COMException)
         {
@@ -311,7 +352,8 @@ public static class SelectionReader
     /// </summary>
     private static async Task<SelectionCapture?> CaptureViaCopyAsync(
         NativePoint? preferredAnchor,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        ForegroundApp? expectedApp = null)
     {
         if (isCopyFallbackActive)
         {
@@ -319,6 +361,10 @@ public static class SelectionReader
         }
 
         if (GetForegroundApp() is not { } app || !FallbackProcessNames.Contains(app.ProcessName))
+        {
+            return null;
+        }
+        if (expectedApp is { } expected && (app.Window != expected.Window || app.ProcessId != expected.ProcessId))
         {
             return null;
         }
@@ -334,6 +380,11 @@ public static class SelectionReader
                 AppLog.Info($"剪贴板快照耗时 {snapshotElapsed.TotalMilliseconds:F0} ms，成功={snapshot is not null}。");
             }
             var previousSequence = NativeMethods.GetClipboardSequenceNumber();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!IsForegroundApp(app))
+            {
+                return null;
+            }
             SendCopyShortcut();
 
             ClipboardContent content = default;
@@ -387,7 +438,7 @@ public static class SelectionReader
                 }
             }
             var formattedText = SelectionRichText.MarkdownFromRichText(content.Rtf, content.Html, text);
-            return new SelectionCapture(text, MouseAnchor(preferredAnchor), formattedText);
+            return new SelectionCapture(text, MouseAnchor(preferredAnchor), formattedText, app.Window, app.ProcessId);
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
