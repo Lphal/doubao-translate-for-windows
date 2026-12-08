@@ -30,6 +30,17 @@ public sealed class ArticleStreamParserTests
     }
 
     [Fact]
+    public void ArticleStreamCombinesCrLfEvents()
+    {
+        var body = "data: {\"data\":{\"items\":[{\"index\":0,\"res\":\"你好，\"}]}}\r\n\r\n" +
+                   "data: {\"data\":{\"items\":[{\"index\":1,\"res\":\"世界\"}]}}\r\n\r\n";
+
+        var result = ArticleStreamTranslationParser.Parse(body, logID: null, request: MakeRequest());
+
+        Assert.Equal("你好，世界", result.TranslatedText);
+    }
+
+    [Fact]
     public void ArticleStreamReportsExpiredLogin()
     {
         var body = @"data: {""code"":710012001,""msg"":""登录已过期""}";

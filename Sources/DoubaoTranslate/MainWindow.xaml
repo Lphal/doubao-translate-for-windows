@@ -120,6 +120,7 @@
                                                        FontSize="14"
                                                        MinHeight="38"
                                                        Text="{Binding SourceText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                       FormattedText="{Binding InputFormattedText, Mode=OneWayToSource}"
                                                        MaxVisibleHeight="{Binding InputMaxVisibleHeight}"
                                                        TranslateRequested="OnTranslateRequested" />
                     </Border>

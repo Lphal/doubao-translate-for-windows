@@ -1,9 +1,12 @@
 using System;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Markup;
 using System.Windows.Threading;
+using Microsoft.Win32;
 
 namespace DoubaoTranslate;
 
@@ -15,6 +18,8 @@ public partial class App : Application
     private const string ShowMainEventName = @"Local\com.local.doubaotranslate.showMain";
 
     private Mutex? singleInstanceMutex;
+
+    private bool ownsSingleInstance;
 
     private EventWaitHandle? showMainEvent;
 
@@ -32,9 +37,28 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        ownsSingleInstance = true;
 
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         DispatcherUnhandledException += OnDispatcherUnhandledException;
+
+        // 闪退排查：钩子回调/线程池里的异常不会走 Dispatcher，
+        // 这里至少把进程级未处理异常和未观察的任务异常落盘。
+        AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
+        TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
+
+        // 原生崩溃（访问违例 / 显卡驱动 / D3D 设备丢失）不经过 .NET，靠这个过滤器留现场。
+        Native.CrashDumper.Install();
+        RunMarker.Begin();
+
+        AppLog.Info(
+            $"启动 v{typeof(App).Assembly.GetName().Version} | " +
+            $"OS {RuntimeInformation.OSDescription} | OS 架构 {RuntimeInformation.OSArchitecture} | " +
+            $"进程架构 {RuntimeInformation.ProcessArchitecture} | {RuntimeInformation.FrameworkDescription} | PID {Environment.ProcessId}");
+
+        // 远程桌面 / 虚拟显示器切换时，DWM 与 D3D 会重建，是“卡死 2 秒后崩溃”的常见触发点，留个时间戳。
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        SystemEvents.SessionSwitch += OnSessionSwitch;
 
         // 界面语言设为简体中文，让中文回退字体选到微软雅黑而不是日文字形。
         FrameworkElement.LanguageProperty.OverrideMetadata(
@@ -55,10 +79,19 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        SystemEvents.SessionSwitch -= OnSessionSwitch;
+        if (ownsSingleInstance)
+        {
+            RunMarker.End();
+        }
         showMainRegistration?.Unregister(null);
         showMainEvent?.Dispose();
-        RuntimeCoordinator.Shared.DisposeRuntime();
-        singleInstanceMutex?.ReleaseMutex();
+        if (ownsSingleInstance)
+        {
+            RuntimeCoordinator.Shared.DisposeRuntime();
+            singleInstanceMutex?.ReleaseMutex();
+        }
         singleInstanceMutex?.Dispose();
         base.OnExit(e);
     }
@@ -99,5 +132,28 @@ public partial class App : Application
         // 常驻工具不能因为一次异常悄悄退出：记录后继续运行。
         AppLog.Error("未处理的异常", e.Exception);
         e.Handled = true;
+    }
+
+    private static void OnDomainUnhandledException(object sender, UnhandledExceptionEventArgs e)
+    {
+        AppLog.Error(
+            e.IsTerminating ? "进程级未处理异常（进程即将终止）" : "进程级未处理异常",
+            e.ExceptionObject as Exception ?? new InvalidOperationException(e.ExceptionObject?.ToString() ?? "未知异常"));
+    }
+
+    private static void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
+    {
+        AppLog.Error("未观察到的任务异常", e.Exception);
+        e.SetObserved();
+    }
+
+    private static void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        AppLog.Info("显示设置发生变化（分辨率/缩放/显示器插拔）——远程桌面与虚拟显示器切换时常见。");
+    }
+
+    private static void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
+    {
+        AppLog.Info($"会话切换：{e.Reason}");
     }
 }

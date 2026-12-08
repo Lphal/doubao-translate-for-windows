@@ -147,12 +147,13 @@ public partial class AutoHeightTextEditor : UserControl
         var text = DocumentText();
         if (text != Text)
         {
-            Text = text;
+            SetCurrentValue(FormattedTextProperty, null);
+            SetCurrentValue(TextProperty, text);
         }
         var markdown = SelectionRichText.MarkdownFromDocument(editor.Document, text);
         if (FormattedText != markdown)
         {
-            FormattedText = markdown;
+            SetCurrentValue(FormattedTextProperty, markdown);
         }
     }
 

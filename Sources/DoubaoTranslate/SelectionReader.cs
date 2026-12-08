@@ -67,7 +67,14 @@ public static class SelectionReader
         }
 
         // UI Automation 是跨进程 COM 调用，目标应用卡住时会阻塞，放到线程池上执行。
-        return await Task.Run(() => CaptureUsingAutomation(app, preferredAnchor), cancellationToken);
+        var started = Stopwatch.GetTimestamp();
+        var capture = await Task.Run(() => CaptureUsingAutomation(app, preferredAnchor), cancellationToken);
+        var elapsed = Stopwatch.GetElapsedTime(started);
+        if (elapsed > TimeSpan.FromMilliseconds(500))
+        {
+            AppLog.Info($"UI Automation 选区读取耗时 {elapsed.TotalMilliseconds:F0} ms，成功={capture is not null}。");
+        }
+        return capture;
     }
 
     /// <summary>
@@ -138,7 +145,7 @@ public static class SelectionReader
         {
             return capture;
         }
-        return capture with { FormattedText = copied.FormattedText };
+        return capture with { Text = copied.Text, FormattedText = copied.FormattedText };
     }
 
     /// <summary>翻译剪贴板：读取文字与富文本格式，在鼠标位置弹出结果。</summary>
@@ -319,7 +326,13 @@ public static class SelectionReader
         isCopyFallbackActive = true;
         try
         {
+            var snapshotStarted = Stopwatch.GetTimestamp();
             var snapshot = TakeClipboardSnapshot();
+            var snapshotElapsed = Stopwatch.GetElapsedTime(snapshotStarted);
+            if (snapshotElapsed > TimeSpan.FromMilliseconds(500))
+            {
+                AppLog.Info($"剪贴板快照耗时 {snapshotElapsed.TotalMilliseconds:F0} ms，成功={snapshot is not null}。");
+            }
             var previousSequence = NativeMethods.GetClipboardSequenceNumber();
             SendCopyShortcut();
 
@@ -361,6 +374,17 @@ public static class SelectionReader
             if (text.Length == 0 || TextMetrics.Count(text) > MaximumTextLength)
             {
                 return null;
+            }
+            var htmlDocument = HtmlRichText.Parse(content.Html);
+            if (htmlDocument is not null)
+            {
+                var htmlText = string.Join("\n", RichTextWalker.Walk(htmlDocument).Select(paragraph => paragraph.Text)).Trim();
+                var copiedContent = string.Concat(text.Where(character => !char.IsWhiteSpace(character) && character != '#'));
+                var htmlContent = string.Concat(htmlText.Where(character => !char.IsWhiteSpace(character) && character != '#'));
+                if (htmlText.Length > 0 && copiedContent == htmlContent)
+                {
+                    text = htmlText;
+                }
             }
             var formattedText = SelectionRichText.MarkdownFromRichText(content.Rtf, content.Html, text);
             return new SelectionCapture(text, MouseAnchor(preferredAnchor), formattedText);

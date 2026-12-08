@@ -23,7 +23,7 @@ ManifestSupportedOS all
 !include "LogicLib.nsh"
 
 !define PRODUCT_NAME "豆包翻译"
-!define PRODUCT_VERSION "1.2.0"
+!define PRODUCT_VERSION "1.2.2"
 !define PRODUCT_PUBLISHER "com.local.doubaotranslate"
 !define APP_EXE "DoubaoTranslate.exe"
 !define SOURCE_DIR "..\dist\Release"
@@ -36,7 +36,7 @@ InstallDir "$LOCALAPPDATA\Programs\豆包翻译"
 InstallDirRegKey HKCU "${REG_APP_KEY}" "InstallDir"
 BrandingText "豆包翻译（非官方豆包客户端）"
 
-VIProductVersion "1.2.0.0"
+VIProductVersion "1.2.2.0"
 VIAddVersionKey "ProductName" "${PRODUCT_NAME}"
 VIAddVersionKey "ProductVersion" "${PRODUCT_VERSION}"
 VIAddVersionKey "FileVersion" "${PRODUCT_VERSION}"

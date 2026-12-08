@@ -44,7 +44,16 @@ internal static class HtmlRichText
 
         try
         {
-            return Build(ExtractFragment(html));
+            Uri? sourceUri = null;
+            foreach (var line in html.Split('\n'))
+            {
+                if (line.StartsWith("SourceURL:", StringComparison.OrdinalIgnoreCase))
+                {
+                    Uri.TryCreate(line[10..].Trim(), UriKind.Absolute, out sourceUri);
+                    break;
+                }
+            }
+            return Build(ExtractFragment(html), sourceUri);
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
@@ -108,9 +117,9 @@ internal static class HtmlRichText
         return true;
     }
 
-    private static FlowDocument Build(string markup)
+    private static FlowDocument Build(string markup, Uri? sourceUri)
     {
-        var builder = new Builder();
+        var builder = new Builder(sourceUri);
         var index = 0;
         while (index < markup.Length)
         {
@@ -171,6 +180,18 @@ internal static class HtmlRichText
                 continue;
             }
             var attributes = ParseAttributes(inner[nameLength..]);
+
+            // Documentation sites often append a heading permalink that appears in copied text.
+            if (!isClosing && name == "a" &&
+                attributes.TryGetValue("class", out var className) &&
+                className.Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(value =>
+                    value.Equals("hash-link", StringComparison.OrdinalIgnoreCase)))
+            {
+                var end = markup.IndexOf("</a", index, StringComparison.OrdinalIgnoreCase);
+                var endTag = end < 0 ? -1 : markup.IndexOf('>', end);
+                index = endTag < 0 ? markup.Length : endTag + 1;
+                continue;
+            }
 
             if (isClosing)
             {
@@ -274,6 +295,12 @@ internal static class HtmlRichText
 
     private sealed class Builder
     {
+        private readonly Uri? sourceUri;
+
+        public Builder(Uri? sourceUri)
+        {
+            this.sourceUri = sourceUri;
+        }
         private static readonly HashSet<string> BlockElements = new(StringComparer.OrdinalIgnoreCase)
         {
             "p", "div", "section", "article", "header", "footer", "main", "aside", "nav", "blockquote",
@@ -379,9 +406,18 @@ internal static class HtmlRichText
             }
             else if (name == "a")
             {
-                PushStyle(attributes.TryGetValue("href", out var href) && href.Length > 0
-                    ? style with { Link = href }
-                    : style);
+                if (attributes.TryGetValue("href", out var href) && href.Length > 0)
+                {
+                    if (sourceUri is not null && Uri.TryCreate(sourceUri, href, out var absoluteUri))
+                    {
+                        href = absoluteUri.AbsoluteUri;
+                    }
+                    PushStyle(style with { Link = href });
+                }
+                else
+                {
+                    PushStyle(style);
+                }
             }
             else if (name == "font")
             {
@@ -473,6 +509,7 @@ internal static class HtmlRichText
                 }
                 else
                 {
+                    EnsureParagraph();
                     if (needsSpace && HasContent())
                     {
                         pendingText.Append(' ');

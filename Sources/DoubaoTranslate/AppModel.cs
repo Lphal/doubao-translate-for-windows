@@ -175,7 +175,7 @@ public sealed class AppModel : ObservableObject
     public string? InputFormattedText
     {
         get => inputFormattedText;
-        private set => SetProperty(ref inputFormattedText, value);
+        set => SetProperty(ref inputFormattedText, value);
     }
 
     public int SelectionResultMaxLines

@@ -70,15 +70,16 @@ public static class SelectionRichText
         return AttributedTextMarkdown.Convert(paragraphs);
     }
 
-    /// <summary>剪贴板富文本 → Markdown；顺序与 Mac 版一致：先 RTF，再 HTML。</summary>
+    /// <summary>剪贴板富文本 → Markdown，优先使用保留网页结构的 HTML。</summary>
     public static string? MarkdownFromRichText(string? rtf, string? html, string selectedText)
     {
-        var document = FromRTF(rtf) ?? HtmlRichText.Parse(html);
-        if (document is null)
+        var document = HtmlRichText.Parse(html);
+        if (document is not null && MarkdownFromDocument(document, selectedText) is { } markdown)
         {
-            return null;
+            return markdown;
         }
-        return MarkdownFromDocument(document, selectedText);
+        document = FromRTF(rtf);
+        return document is null ? null : MarkdownFromDocument(document, selectedText);
     }
 
     /// <summary>
@@ -172,6 +173,8 @@ internal static class RichTextWalker
 
         public List<RichParagraph> Paragraphs => paragraphs;
 
+        public void Finish() => Flush();
+
         public void BeginParagraph(ListState? list)
         {
             Flush();
@@ -205,6 +208,7 @@ internal static class RichTextWalker
     {
         var context = new WalkContext();
         WalkBlocks(document.Blocks, list: null, context);
+        context.Finish();
         return context.Paragraphs;
     }
 
@@ -283,7 +287,7 @@ internal static class RichTextWalker
                 context.BreakLine();
                 break;
             case Hyperlink hyperlink:
-                var address = hyperlink.NavigateUri?.AbsoluteUri ?? link;
+                var address = hyperlink.NavigateUri?.ToString() ?? link;
                 foreach (var child in hyperlink.Inlines)
                 {
                     WalkInline(child, address, context);
@@ -389,8 +393,16 @@ internal static class AttributedTextMarkdown
                 return;
             }
 
+            var content = raw.Trim();
+            if (content.Length == 0)
+            {
+                parts.Add(raw);
+                return;
+            }
+            var contentStart = raw.IndexOf(content, StringComparison.Ordinal);
+
             hasFormatting |= flags.Bold || flags.Italic || flags.Monospaced || flags.LinkURL is not null;
-            var text = flags.Monospaced ? InlineCode(raw) : EscapeMarkdown(raw);
+            var text = flags.Monospaced ? InlineCode(content) : EscapeMarkdown(content);
             if (flags.LinkURL is not null)
             {
                 text = LinkText(text, flags.LinkURL);
@@ -407,7 +419,7 @@ internal static class AttributedTextMarkdown
             {
                 text = $"*{text}*";
             }
-            parts.Add(text);
+            parts.Add(raw[..contentStart] + text + raw[(contentStart + content.Length)..]);
         }
 
         foreach (var run in paragraph.Runs)

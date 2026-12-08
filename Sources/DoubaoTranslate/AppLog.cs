@@ -4,7 +4,7 @@ using System.Text;
 
 namespace DoubaoTranslate;
 
-/// <summary>把未处理异常追加到本地日志，方便排查“用着用着失效”这类问题。</summary>
+/// <summary>把关键事件与未处理异常追加到本地日志，方便排查“用着用着失效 / 闪退”这类问题。</summary>
 public static class AppLog
 {
     private static readonly object Gate = new();
@@ -14,7 +14,18 @@ public static class AppLog
         "DoubaoTranslate",
         "error.log");
 
+    /// <summary>诊断信息（启动环境、UI 线程卡顿、钩子耗时等），不带异常。</summary>
+    public static void Info(string message)
+    {
+        Write(message);
+    }
+
     public static void Error(string context, Exception error)
+    {
+        Write(context + Environment.NewLine + error);
+    }
+
+    private static void Write(string content)
     {
         try
         {
@@ -27,11 +38,19 @@ public static class AppLog
                 }
                 if (File.Exists(LogPath) && new FileInfo(LogPath).Length > 512 * 1024)
                 {
-                    File.Delete(LogPath);
+                    for (var index = 2; index >= 1; index--)
+                    {
+                        var previous = $"{LogPath}.{index}";
+                        if (File.Exists(previous))
+                        {
+                            File.Move(previous, $"{LogPath}.{index + 1}", overwrite: true);
+                        }
+                    }
+                    File.Move(LogPath, $"{LogPath}.1", overwrite: true);
                 }
                 File.AppendAllText(
                     LogPath,
-                    $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {context}{Environment.NewLine}{error}{Environment.NewLine}{Environment.NewLine}",
+                    $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {content}{Environment.NewLine}{Environment.NewLine}",
                     Encoding.UTF8);
             }
         }

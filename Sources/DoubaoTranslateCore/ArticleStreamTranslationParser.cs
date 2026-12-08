@@ -105,7 +105,7 @@ public static class ArticleStreamTranslationParser
 
     private static List<string> Payloads(string body)
     {
-        var blocks = body.Split("\n\n");
+        var blocks = body.Replace("\r\n", "\n").Replace('\r', '\n').Split("\n\n");
         if (blocks.Any(block => block.Contains("data:", StringComparison.Ordinal)))
         {
             var payloads = new List<string>();

@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace DoubaoTranslate.Native;
 
@@ -82,6 +83,19 @@ internal static class NativeMethods
         public uint dwFlags;
     }
 
+    /// <summary>消息循环用的 MSG（钩子线程自己的消息泵用）。</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MSG
+    {
+        public IntPtr hwnd;
+        public uint message;
+        public IntPtr wParam;
+        public IntPtr lParam;
+        public uint time;
+        public NativePoint pt;
+        public uint lPrivate;
+    }
+
     /// <summary>DPAPI 使用的内存块描述（CryptProtectData / CryptUnprotectData）。</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct DATA_BLOB
@@ -102,6 +116,34 @@ internal static class NativeMethods
         public string szTypeName;
     }
 
+    /// <summary>系统物理/页面文件内存状态（GlobalMemoryStatusEx）。</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MEMORYSTATUSEX
+    {
+        public uint dwLength;
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+    }
+
+    /// <summary>MiniDumpWriteDump 的异常信息（崩溃转储用）。</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MINIDUMP_EXCEPTION_INFORMATION
+    {
+        public uint ThreadId;
+        public IntPtr ExceptionPointers;
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool ClientPointers;
+    }
+
+    /// <summary>原生未处理异常过滤器（SetUnhandledExceptionFilter）。</summary>
+    public delegate int UnhandledExceptionFilter(IntPtr exceptionPointers);
+
     public const int WH_MOUSE_LL = 14;
 
     public const int WM_LBUTTONDOWN = 0x0201;
@@ -109,6 +151,8 @@ internal static class NativeMethods
     public const int WM_LBUTTONUP = 0x0202;
 
     public const int WM_MOUSEACTIVATE = 0x0021;
+
+    public const uint WM_QUIT = 0x0012;
 
     public const int WM_NCLBUTTONDOWN = 0x00A1;
 
@@ -157,6 +201,48 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern int GetMessage(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
+
+    [DllImport("user32.dll")]
+    public static extern bool TranslateMessage(ref MSG lpMsg);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr DispatchMessage(ref MSG lpMsg);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool PostThreadMessage(uint idThread, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("kernel32.dll")]
+    public static extern uint GetCurrentThreadId();
+
+    [DllImport("kernel32.dll")]
+    public static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll")]
+    public static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX status);
+
+    [DllImport("kernel32.dll")]
+    public static extern IntPtr SetUnhandledExceptionFilter(IntPtr filter);
+
+    [DllImport("dbghelp.dll", SetLastError = true)]
+    public static extern bool MiniDumpWriteDump(
+        IntPtr process,
+        uint processId,
+        SafeFileHandle file,
+        uint dumpType,
+        ref MINIDUMP_EXCEPTION_INFORMATION information,
+        IntPtr userStream,
+        IntPtr callback);
+
+    /// <summary>崩溃地址所在的模块（例如 d3d11.dll / coreclr.dll），排查原生崩溃用。</summary>
+    [DllImport("psapi.dll", CharSet = CharSet.Unicode)]
+    public static extern uint GetMappedFileNameW(
+        IntPtr process,
+        IntPtr address,
+        System.Text.StringBuilder name,
+        uint size);
 
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();

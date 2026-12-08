@@ -1,10 +1,12 @@
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Threading;
 using DoubaoTranslate.Native;
 
 namespace DoubaoTranslate;
@@ -19,6 +21,9 @@ public sealed class SelectionCoordinator : IDisposable
     private readonly SelectionPanels panels;
 
     private readonly LowLevelMouseHook hook = new();
+
+    /// <summary>钩子跑在独立线程上，事件统一排到这个（UI）线程处理。</summary>
+    private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
 
     private AppModel? model;
 
@@ -36,27 +41,34 @@ public sealed class SelectionCoordinator : IDisposable
 
     private SelectionCapture? lastCapture;
 
+    /// <summary>只记一次：确认钩子真的在工作（排障时区分“没收到鼠标”和“读不到选区”）。</summary>
+    private bool loggedFirstMouseEvent;
+
     public SelectionCoordinator(SelectionPanels panels)
     {
         this.panels = panels;
     }
 
-    /// <summary>划词总开关与黑名单只影响自动弹泡；快捷键 / 菜单的显式翻译不受限。</summary>
-    private bool IsAutoSelectionEnabled
+    /// <summary>
+    /// 划词总开关与黑名单只影响自动弹泡；快捷键 / 菜单的显式翻译不受限。
+    /// 跨进程查前台程序名放到线程池：这一步在有安全软件的机器上可能要几十上百毫秒，
+    /// 而它是在鼠标抬起后立即执行的，绝不能占着 UI 线程。
+    /// </summary>
+    private async Task<bool> IsAutoSelectionEnabledAsync(CancellationToken cancellationToken)
     {
-        get
+        if (model is null || !model.SelectionTranslationEnabled)
         {
-            if (model is null || !model.SelectionTranslationEnabled)
-            {
-                return false;
-            }
-            var foregroundProcess = SelectionReader.GetForegroundProcessFileName();
-            if (foregroundProcess is null)
-            {
-                return true;
-            }
-            return !model.SelectionBlacklist.Any(app => app.ProcessName == foregroundProcess);
+            return false;
         }
+        var blacklist = model.SelectionBlacklist;
+        if (blacklist.Count == 0)
+        {
+            return true;
+        }
+        var foregroundProcess = await Task.Run(
+            SelectionReader.GetForegroundProcessFileName,
+            cancellationToken);
+        return foregroundProcess is null || !blacklist.Any(app => app.ProcessName == foregroundProcess);
     }
 
     public void Start(AppModel targetModel)
@@ -68,8 +80,9 @@ public sealed class SelectionCoordinator : IDisposable
         model = targetModel;
         panels.OnTranslateRequested += capture => Translate(capture, showResultImmediately: true);
 
-        hook.Message += OnMouseMessage;
-        hook.Install();
+        hook.Message += OnHookMessage;
+        model.PropertyChanged += OnModelPropertyChanged;
+        UpdateHookState();
 
         // 全局钩子收不到本应用内的事件，这里补一个类处理器：
         // 未固定时，点击本应用其他窗口（主窗口 / 设置）也关闭结果面板。
@@ -79,13 +92,42 @@ public sealed class SelectionCoordinator : IDisposable
             new MouseButtonEventHandler(OnApplicationMouseDown));
     }
 
+    /// <summary>
+    /// 划词总开关关闭时干脆不装全局钩子：不监听鼠标，就没有任何输入开销。
+    /// 开启后再装回去。
+    /// </summary>
+    private void UpdateHookState()
+    {
+        if (model is null)
+        {
+            return;
+        }
+        if (model.SelectionTranslationEnabled)
+        {
+            hook.Install();
+            return;
+        }
+        hook.Dispose();
+        panels.HideBubble();
+    }
+
+    private void OnModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(AppModel.SelectionTranslationEnabled))
+        {
+            UpdateHookState();
+        }
+    }
+
     public void Stop()
     {
         pendingCaptureCts?.Cancel();
         pendingCaptureCts = null;
         authWaitCts?.Cancel();
         authWaitCts = null;
+        hook.Message -= OnHookMessage;
         hook.Dispose();
+        model?.PropertyChanged -= OnModelPropertyChanged;
     }
 
     public void TranslateCurrentSelection()
@@ -143,8 +185,32 @@ public sealed class SelectionCoordinator : IDisposable
         lastCapture = null;
     }
 
-    private void OnMouseMessage(int message, NativePoint point)
+    /// <summary>
+    /// 在钩子的专用线程上触发：这里只把事件排到 UI 线程就返回，
+    /// 不碰任何 WPF 对象，保证全系统鼠标输入不会被本应用的处理拖住。
+    /// </summary>
+    private void OnHookMessage(int message, NativePoint point)
     {
+        try
+        {
+            dispatcher.BeginInvoke(
+                DispatcherPriority.Input,
+                new Action(() => ProcessMouseMessage(message, point)));
+        }
+        catch (Exception error) when (error is InvalidOperationException or TaskCanceledException)
+        {
+            // 正在退出：事件直接丢弃。
+        }
+    }
+
+    private void ProcessMouseMessage(int message, NativePoint point)
+    {
+        if (!loggedFirstMouseEvent && message == NativeMethods.WM_LBUTTONUP)
+        {
+            loggedFirstMouseEvent = true;
+            AppLog.Info("鼠标钩子已收到左键事件，划词监听工作正常。");
+        }
+
         if (message == NativeMethods.WM_LBUTTONDOWN)
         {
             lastMouseDownPoint = point;
@@ -177,6 +243,8 @@ public sealed class SelectionCoordinator : IDisposable
 
     private void HandleMouseUp(int clickCount, NativePoint mouseLocation)
     {
+        var started = Stopwatch.GetTimestamp();
+
         if (panels.Contains(mouseLocation))
         {
             return;
@@ -186,7 +254,8 @@ public sealed class SelectionCoordinator : IDisposable
             panels.HideAll();
         }
 
-        if (!IsAutoSelectionEnabled)
+        // 这里只做不查进程、不碰磁盘的判断；黑名单查询放到异步路径里，避免占住 UI 线程。
+        if (model is null || !model.SelectionTranslationEnabled)
         {
             panels.HideBubble();
             return;
@@ -196,6 +265,12 @@ public sealed class SelectionCoordinator : IDisposable
         var cts = new CancellationTokenSource();
         pendingCaptureCts = cts;
         _ = GuardedAsync(() => ShowBubbleAfterSelectionAsync(clickCount, mouseLocation, cts), "显示划词气泡");
+
+        var elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        if (elapsed > 200)
+        {
+            AppLog.Info($"鼠标抬起处理耗时 {elapsed:F0} ms（正常应小于 1 ms）。");
+        }
     }
 
     private async Task ShowBubbleAfterSelectionAsync(
@@ -216,6 +291,22 @@ public sealed class SelectionCoordinator : IDisposable
             return;
         }
 
+        // 黑名单检查要跨进程查前台程序名，放到线程池执行，避免在 UI 线程上等待。
+        bool enabled;
+        try
+        {
+            enabled = await IsAutoSelectionEnabledAsync(cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        if (!enabled)
+        {
+            panels.HideBubble();
+            return;
+        }
+
         // 只有拖选或双击才允许 Ctrl+C 兜底，纯单击不是选择手势
         // （VS Code 空选区按 Ctrl+C 会复制光标所在行）。
         // 3pt 的拖动阈值按鼠标位置的屏幕缩放换算成物理像素。
@@ -224,7 +315,24 @@ public sealed class SelectionCoordinator : IDisposable
             (lastMouseDownPoint is { } down &&
              Math.Sqrt(Math.Pow(down.X - mouseLocation.X, 2) + Math.Pow(down.Y - mouseLocation.Y, 2)) >= threshold);
 
-        var capture = await SelectionReader.CaptureWithFallbackAsync(mouseLocation, isSelectionGesture, cts.Token);
+        var captureStarted = Stopwatch.GetTimestamp();
+        SelectionCapture? capture;
+        try
+        {
+            capture = await SelectionReader.CaptureWithFallbackAsync(mouseLocation, isSelectionGesture, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // 新的点击已经接管：这次读取作废，不当成错误记录。
+            return;
+        }
+        var captureMilliseconds = Stopwatch.GetElapsedTime(captureStarted).TotalMilliseconds;
+        if (captureMilliseconds > 500)
+        {
+            AppLog.Info(
+                $"划词读取耗时 {captureMilliseconds:F0} ms（UIA / 复制兜底）；拖选手势={isSelectionGesture}，点击次数={clickCount}。");
+        }
+
         if (cts.IsCancellationRequested)
         {
             return;

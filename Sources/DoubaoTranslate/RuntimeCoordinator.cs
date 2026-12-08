@@ -27,6 +27,8 @@ public sealed class RuntimeCoordinator
 
     private TrayIconController? tray;
 
+    private UiThreadWatchdog? watchdog;
+
     private MainWindow? mainWindow;
 
     private SettingsWindow? settingsWindow;
@@ -66,6 +68,9 @@ public sealed class RuntimeCoordinator
 
         model.PropertyChanged += OnModelPropertyChanged;
         tray = TrayIconController.Create(this);
+
+        // 鼠标卡顿的排障证据：UI 线程长时间没回到消息循环时写日志。
+        watchdog = new UiThreadWatchdog();
 
         model.Bootstrap();
 
@@ -164,9 +169,11 @@ public sealed class RuntimeCoordinator
         Application.Current.Shutdown();
     }
 
-    /// <summary>释放托盘图标、鼠标钩子与快捷键注册。</summary>
+    /// <summary>释放托盘图标、鼠标钩子、看门狗与快捷键注册。</summary>
     public void DisposeRuntime()
     {
+        watchdog?.Dispose();
+        watchdog = null;
         selection?.Dispose();
         tray?.Dispose();
         hotKeyManager?.Dispose();

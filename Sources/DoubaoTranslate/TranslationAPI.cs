@@ -9,6 +9,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using DoubaoTranslateCore;
@@ -127,6 +128,74 @@ public sealed class TranslationAPI : ObservableObject
 
         try
         {
+            if (request.NormalizedFormattedText is { } formatted &&
+                (Regex.IsMatch(formatted, @"(?m)^#{1,6} ") ||
+                 Regex.IsMatch(formatted, @"\[[^\]]+\]\((?:\\.|[^)])+\)")))
+            {
+                var blocks = Regex.Split(formatted, @"\r?\n\s*\r?\n");
+                var translated = new List<string>();
+                TranslationResult? firstResult = null;
+                foreach (var block in blocks)
+                {
+                    if (string.IsNullOrWhiteSpace(block))
+                    {
+                        continue;
+                    }
+                    var heading = Regex.Match(block, @"^(#{1,6})\s+(.+)$", RegexOptions.Singleline);
+                    var text = heading.Success ? heading.Groups[2].Value : block;
+                    var links = Regex.Matches(text, @"\[([^\]]+)\]\(((?:\\.|[^)])+)\)");
+                    TranslationResult part;
+                    if (links.Count == 0)
+                    {
+                        var plain = MarkdownTextRenderer.PlainText(text);
+                        part = await TranslateUsingArticleStreamAsync(
+                            request with { Text = plain, FormattedText = heading.Success ? null : text }, cancellationToken);
+                    }
+                    else
+                    {
+                        var result = new StringBuilder();
+                        TranslationResult? linkResult = null;
+                        var position = 0;
+                        foreach (Match link in links)
+                        {
+                            await AppendTranslatedTextAsync(text[position..link.Index], false);
+                            result.Append('[');
+                            await AppendTranslatedTextAsync(link.Groups[1].Value, true);
+                            result.Append("](").Append(link.Groups[2].Value).Append(')');
+                            position = link.Index + link.Length;
+                        }
+                        await AppendTranslatedTextAsync(text[position..], false);
+                        part = linkResult! with { TranslatedText = result.ToString() };
+
+                        async Task AppendTranslatedTextAsync(string fragment, bool escapeLinkText)
+                        {
+                            var content = fragment.Trim();
+                            if (content.Length == 0)
+                            {
+                                result.Append(fragment);
+                                return;
+                            }
+                            var start = fragment.IndexOf(content, StringComparison.Ordinal);
+                            result.Append(fragment[..start]);
+                            var translatedFragment = await TranslateUsingArticleStreamAsync(
+                                request with { Text = MarkdownTextRenderer.PlainText(content), FormattedText = null }, cancellationToken);
+                            linkResult ??= translatedFragment;
+                            var value = translatedFragment.TranslatedText;
+                            if (escapeLinkText)
+                            {
+                                value = value.Replace("\\", "\\\\").Replace("[", "\\[").Replace("]", "\\]");
+                            }
+                            result.Append(value).Append(fragment[(start + content.Length)..]);
+                        }
+                    }
+                    firstResult ??= part;
+                    translated.Add(heading.Success ? heading.Groups[1].Value + " " + part.TranslatedText : part.TranslatedText);
+                }
+                if (firstResult is not null)
+                {
+                    return firstResult with { SourceText = request.NormalizedText, TranslatedText = string.Join("\n\n", translated), IsFormatted = true };
+                }
+            }
             return await TranslateUsingArticleStreamAsync(request, cancellationToken);
         }
         catch (TranslationApiException error) when (error.Kind == TranslationAPIErrorKind.AuthenticationExpired)
