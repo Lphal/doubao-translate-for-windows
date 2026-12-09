@@ -18,6 +18,10 @@ public sealed class SelectionPanels
 
     private readonly SelectionResultWindow resultPanel;
 
+    private readonly IntPtr bubbleHandle;
+
+    private readonly IntPtr resultHandle;
+
     private SelectionCapture? currentCapture;
 
     public SelectionPanels()
@@ -37,8 +41,8 @@ public sealed class SelectionPanels
 
         // 提前创建句柄：定位需要按窗口所在显示器的 DPI 换算坐标。
         _ = WindowSupport.GetHandle(bubblePanel);
-        new System.Windows.Interop.WindowInteropHelper(bubblePanel).EnsureHandle();
-        new System.Windows.Interop.WindowInteropHelper(resultPanel).EnsureHandle();
+        bubbleHandle = new System.Windows.Interop.WindowInteropHelper(bubblePanel).EnsureHandle();
+        resultHandle = new System.Windows.Interop.WindowInteropHelper(resultPanel).EnsureHandle();
     }
 
     public event Action<SelectionCapture>? OnTranslateRequested;
@@ -127,6 +131,13 @@ public sealed class SelectionPanels
 
     public bool Contains(NativePoint point) =>
         Contains(bubblePanel, point) || Contains(resultPanel, point);
+
+    // 在钩子线程记录事件发生时的窗口位置，避免 UI 线程处理事件前窗口已被隐藏或移动。
+    public bool ContainsAtMouseEvent(NativePoint point) =>
+        ContainsVisibleHandle(bubbleHandle, point) || ContainsVisibleHandle(resultHandle, point);
+
+    private static bool ContainsVisibleHandle(IntPtr handle, NativePoint point) =>
+        NativeMethods.IsWindowVisible(handle) && NativeMethods.GetWindowRect(handle, out var bounds) && bounds.Contains(point);
 
     public bool IsPanelWindow(Window window) => ReferenceEquals(window, bubblePanel) || ReferenceEquals(window, resultPanel);
 

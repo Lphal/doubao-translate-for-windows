@@ -199,9 +199,10 @@ public sealed class SelectionCoordinator : IDisposable
     {
         try
         {
+            var wasOnPanel = panels.ContainsAtMouseEvent(point);
             dispatcher.BeginInvoke(
                 DispatcherPriority.Input,
-                new Action(() => ProcessMouseMessage(message, point)));
+                new Action(() => ProcessMouseMessage(message, point, wasOnPanel)));
         }
         catch (Exception error) when (error is InvalidOperationException or TaskCanceledException)
         {
@@ -209,7 +210,7 @@ public sealed class SelectionCoordinator : IDisposable
         }
     }
 
-    private void ProcessMouseMessage(int message, NativePoint point)
+    private void ProcessMouseMessage(int message, NativePoint point, bool wasOnPanel)
     {
         if (!loggedFirstMouseEvent && message == NativeMethods.WM_LBUTTONUP)
         {
@@ -230,7 +231,7 @@ public sealed class SelectionCoordinator : IDisposable
         {
             var clickCount = currentClickIsDouble ? 2 : 1;
             currentClickIsDouble = false;
-            HandleMouseUp(clickCount, point);
+            HandleMouseUp(clickCount, point, wasOnPanel);
         }
     }
 
@@ -247,17 +248,30 @@ public sealed class SelectionCoordinator : IDisposable
                Math.Abs(deltaY) <= NativeMethods.GetSystemMetrics((int)NativeMethods.SM_CYDOUBLECLK) / 2;
     }
 
-    private void HandleMouseUp(int clickCount, NativePoint mouseLocation)
+    private void HandleMouseUp(int clickCount, NativePoint mouseLocation, bool wasOnPanel)
     {
         var started = Stopwatch.GetTimestamp();
 
-        if (panels.Contains(mouseLocation))
+        if (wasOnPanel || panels.Contains(mouseLocation))
         {
             return;
         }
-        if (!panels.IsBubbleVisible && !panels.IsResultPinned)
+        panels.HideBubble();
+        if (!panels.IsResultPinned)
         {
-            panels.HideAll();
+            panels.HideResult();
+        }
+
+        pendingCaptureCts?.Cancel();
+
+        // 单击可能只是让原窗口重新获得焦点，不能把已有选区当成新的划词。
+        var threshold = 3 * MonitorGeometry.DpiScaleForWindow(NativeMethods.WindowFromPoint(mouseLocation));
+        var isSelectionGesture = clickCount >= 2 ||
+            (lastMouseDownPoint is { } down &&
+             Math.Sqrt(Math.Pow(down.X - mouseLocation.X, 2) + Math.Pow(down.Y - mouseLocation.Y, 2)) >= threshold);
+        if (!isSelectionGesture)
+        {
+            return;
         }
 
         // 这里只做不查进程、不碰磁盘的判断；黑名单查询放到异步路径里，避免占住 UI 线程。
@@ -267,7 +281,6 @@ public sealed class SelectionCoordinator : IDisposable
             return;
         }
 
-        pendingCaptureCts?.Cancel();
         var cts = new CancellationTokenSource();
         pendingCaptureCts = cts;
         _ = GuardedAsync(() => ShowBubbleAfterSelectionAsync(clickCount, mouseLocation, cts), "显示划词气泡");
@@ -304,19 +317,11 @@ public sealed class SelectionCoordinator : IDisposable
             return;
         }
 
-        // 只有拖选或双击才允许 Ctrl+C 兜底，纯单击不是选择手势
-        // （VS Code 空选区按 Ctrl+C 会复制光标所在行）。
-        // 3pt 的拖动阈值按鼠标位置的屏幕缩放换算成物理像素。
-        var threshold = 3 * MonitorGeometry.DpiScaleForWindow(NativeMethods.WindowFromPoint(mouseLocation));
-        var isSelectionGesture = clickCount >= 2 ||
-            (lastMouseDownPoint is { } down &&
-             Math.Sqrt(Math.Pow(down.X - mouseLocation.X, 2) + Math.Pow(down.Y - mouseLocation.Y, 2)) >= threshold);
-
         var captureStarted = Stopwatch.GetTimestamp();
         SelectionCapture? capture;
         try
         {
-            capture = await SelectionReader.CaptureWithFallbackAsync(mouseLocation, isSelectionGesture, cts.Token);
+            capture = await SelectionReader.CaptureWithFallbackAsync(mouseLocation, allowCopyFallback: true, cts.Token);
         }
         catch (OperationCanceledException)
         {
@@ -327,7 +332,7 @@ public sealed class SelectionCoordinator : IDisposable
         if (captureMilliseconds > 500)
         {
             AppLog.Info(
-                $"划词读取耗时 {captureMilliseconds:F0} ms（UIA / 复制兜底）；拖选手势={isSelectionGesture}，点击次数={clickCount}。");
+                $"划词读取耗时 {captureMilliseconds:F0} ms（UIA / 复制兜底）；点击次数={clickCount}。");
         }
 
         if (cts.IsCancellationRequested)
