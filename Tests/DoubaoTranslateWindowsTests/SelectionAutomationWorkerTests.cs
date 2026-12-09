@@ -31,26 +31,25 @@ public sealed class SelectionAutomationWorkerTests
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
+            RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8,
         };
-        foreach (var argument in new[] { "--selection-uia-worker", "1", "1", "0", "0", "0" })
-        {
-            start.ArgumentList.Add(argument);
-        }
+        start.Arguments = "--selection-uia-worker 1 1 0 0 0";
 
         using var process = Process.Start(start)!;
         try
         {
             var output = process.StandardOutput.ReadToEndAsync();
-            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
-            Assert.Equal(0, process.ExitCode);
+            Assert.True(await Task.Run(() => process.WaitForExit(15000)), "Worker timed out");
+            var error = await process.StandardError.ReadToEndAsync();
+            Assert.True(process.ExitCode == 0, $"Worker exit {process.ExitCode}: {error}");
             Assert.Equal("null", await output);
         }
         finally
         {
             if (!process.HasExited)
             {
-                process.Kill(entireProcessTree: true);
+                process.Kill();
             }
         }
     }

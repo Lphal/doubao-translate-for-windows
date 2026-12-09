@@ -21,8 +21,7 @@ public readonly record struct SelectionCapture(
 
 /// <summary>
 /// 跨应用读取选中的文字，对应 Mac 版的 SelectionReader.swift。
-/// 首选 UI Automation 读取选区文本；浏览器、Electron 等应用读不到时先重试（UIA 查询会触发
-/// 它们构建无障碍树），仍失败且本次是拖选 / 双击手势时，模拟 Ctrl+C 从剪贴板读取并恢复剪贴板。
+/// 首选 UI Automation 读取选区；支持的应用读取失败时，在拖选或双击后模拟 Ctrl+C 并恢复剪贴板。
 /// </summary>
 public static class SelectionReader
 {
@@ -81,7 +80,7 @@ public static class SelectionReader
         {
             return new SelectionAutomationWorker.Result(null, true);
         }
-        var elapsed = Stopwatch.GetElapsedTime(started);
+        var elapsed = FrameworkCompat.GetElapsedTime(started);
         if (elapsed > TimeSpan.FromMilliseconds(500))
         {
             AppLog.Info($"UI Automation 选区读取耗时 {elapsed.TotalMilliseconds:F0} ms，成功={result.Capture is not null}。");
@@ -93,7 +92,7 @@ public static class SelectionReader
 
     /// <summary>
     /// 带兜底的划词读取：先走 UI Automation；浏览器 / Electron 编辑器拿不到选中文本时，
-    /// 稍等后重试；仍失败且本次是拖选 / 双击手势时，模拟 Ctrl+C 从剪贴板读取（读取后恢复剪贴板）。
+    /// 失败且本次是拖选 / 双击手势时，模拟 Ctrl+C 从剪贴板读取（读取后恢复剪贴板）。
     /// </summary>
     public static async Task<SelectionCapture?> CaptureWithFallbackAsync(
         NativePoint? preferredAnchor,
@@ -113,27 +112,6 @@ public static class SelectionReader
         if (!IsForegroundApp(originalApp) || !FallbackProcessNames.Contains(originalApp.ProcessName))
         {
             return null;
-        }
-
-        for (var retry = 0; retry < 2 && allowCopyFallback && !attempt.Failed; retry++)
-        {
-            try
-            {
-                await Task.Delay(150, cancellationToken);
-            }
-            catch (OperationCanceledException)
-            {
-                return null;
-            }
-            attempt = await CaptureAutomationAsync(originalApp, preferredAnchor, cancellationToken);
-            if (!IsForegroundApp(originalApp))
-            {
-                return null;
-            }
-            if (attempt.Capture is { } retryCapture)
-            {
-                return retryCapture;
-            }
         }
 
         if (!allowCopyFallback)
@@ -199,7 +177,7 @@ public static class SelectionReader
         }
 
         NativeMethods.GetWindowThreadProcessId(window, out var processId);
-        if (processId == 0 || processId == (uint)Environment.ProcessId)
+        if (processId == 0 || processId == (uint)System.Diagnostics.Process.GetCurrentProcess().Id)
         {
             return null;
         }
@@ -374,7 +352,7 @@ public static class SelectionReader
         {
             var snapshotStarted = Stopwatch.GetTimestamp();
             var snapshot = TakeClipboardSnapshot();
-            var snapshotElapsed = Stopwatch.GetElapsedTime(snapshotStarted);
+            var snapshotElapsed = FrameworkCompat.GetElapsedTime(snapshotStarted);
             if (snapshotElapsed > TimeSpan.FromMilliseconds(500))
             {
                 AppLog.Info($"剪贴板快照耗时 {snapshotElapsed.TotalMilliseconds:F0} ms，成功={snapshot is not null}。");

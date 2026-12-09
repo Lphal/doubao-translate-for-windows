@@ -306,8 +306,8 @@ public sealed class TranslationAPI : ObservableObject
         byte[] data;
         try
         {
-            response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
-            data = await response.Content.ReadAsByteArrayAsync(token);
+            response = await client.SendAsync(request, HttpCompletionOption.ResponseContentRead, token);
+            data = await response.Content.ReadAsByteArrayAsync();
         }
         catch (Exception error) when (error is HttpRequestException or IOException)
         {
@@ -348,12 +348,10 @@ public sealed class TranslationAPI : ObservableObject
 
     private static HttpClient CreateClient()
     {
-        var handler = new SocketsHttpHandler
+        var handler = new HttpClientHandler
         {
             UseCookies = false,
-            PooledConnectionLifetime = TimeSpan.FromMinutes(2),
-            ConnectTimeout = TimeSpan.FromSeconds(30),
-            AutomaticDecompression = DecompressionMethods.All,
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
         };
         return new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
     }
@@ -361,8 +359,8 @@ public sealed class TranslationAPI : ObservableObject
     /// <summary>与插件一致的设备号形态：两个 9 位随机数拼接后补一个 0。</summary>
     private static string GenerateInstanceID()
     {
-        var first = RandomNumberGenerator.GetInt32(100_000_000, 1_000_000_000);
-        var second = RandomNumberGenerator.GetInt32(100_000_000, 1_000_000_000);
+        var first = FrameworkCompat.RandomInt32(100_000_000, 1_000_000_000);
+        var second = FrameworkCompat.RandomInt32(100_000_000, 1_000_000_000);
         return $"{first}{second}0";
     }
 }

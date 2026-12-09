@@ -275,9 +275,8 @@ public static class TargetLanguagePolicy
 
     public static bool ContainsCJK(string text)
     {
-        foreach (var rune in text.EnumerateRunes())
+        foreach (var value in text)
         {
-            var value = rune.Value;
             if ((value >= 0x3400 && value <= 0x4DBF) ||
                 (value >= 0x4E00 && value <= 0x9FFF) ||
                 (value >= 0xF900 && value <= 0xFAFF))

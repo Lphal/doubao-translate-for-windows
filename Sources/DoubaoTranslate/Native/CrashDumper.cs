@@ -95,7 +95,7 @@ internal static class CrashDumper
             Directory.CreateDirectory(DumpDirectory);
             var path = Path.Combine(
                 DumpDirectory,
-                $"crash-{DateTime.Now:yyyyMMdd-HHmmss}-{Environment.ProcessId}.dmp");
+                $"crash-{DateTime.Now:yyyyMMdd-HHmmss}-{System.Diagnostics.Process.GetCurrentProcess().Id}.dmp");
             var information = new NativeMethods.MINIDUMP_EXCEPTION_INFORMATION
             {
                 ThreadId = crashingThreadId,
@@ -109,7 +109,7 @@ internal static class CrashDumper
             {
                 written = NativeMethods.MiniDumpWriteDump(
                     NativeMethods.GetCurrentProcess(),
-                    (uint)Environment.ProcessId,
+                    (uint)System.Diagnostics.Process.GetCurrentProcess().Id,
                     file.SafeFileHandle,
                     type,
                     ref information,

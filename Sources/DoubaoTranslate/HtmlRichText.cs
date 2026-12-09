@@ -158,12 +158,12 @@ internal static class HtmlRichText
 
             var inner = markup[(index + 1)..tagEnd];
             index = tagEnd + 1;
-            var isClosing = inner.StartsWith('/');
+            var isClosing = inner.StartsWith("/", StringComparison.Ordinal);
             if (isClosing)
             {
                 inner = inner[1..];
             }
-            var selfClosing = inner.EndsWith('/');
+            var selfClosing = inner.EndsWith("/", StringComparison.Ordinal);
             if (selfClosing)
             {
                 inner = inner[..^1];
@@ -184,7 +184,7 @@ internal static class HtmlRichText
             // Documentation sites often append a heading permalink that appears in copied text.
             if (!isClosing && name == "a" &&
                 attributes.TryGetValue("class", out var className) &&
-                className.Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(value =>
+                className.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Any(value =>
                     value.Equals("hash-link", StringComparison.OrdinalIgnoreCase)))
             {
                 var end = markup.IndexOf("</a", index, StringComparison.OrdinalIgnoreCase);
@@ -759,7 +759,7 @@ internal static class HtmlRichText
                 pixels = em * BaseFontSize;
                 return true;
             }
-            if (value.EndsWith('%') &&
+            if (value.EndsWith("%", StringComparison.Ordinal) &&
                 double.TryParse(value[..^1], NumberStyle, CultureInfo.InvariantCulture, out var percent))
             {
                 pixels = percent * BaseFontSize / 100;

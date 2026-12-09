@@ -31,7 +31,8 @@ public partial class App : Application
 
         if (SelectionAutomationWorker.IsWorkerRequest(e.Args))
         {
-            Shutdown(SelectionAutomationWorker.Run(e.Args));
+            try { Shutdown(SelectionAutomationWorker.Run(e.Args)); }
+            catch (Exception error) { Console.Error.WriteLine(error); Shutdown(1); }
             return;
         }
 
@@ -60,7 +61,7 @@ public partial class App : Application
         AppLog.Info(
             $"启动 v{typeof(App).Assembly.GetName().Version} | " +
             $"OS {RuntimeInformation.OSDescription} | OS 架构 {RuntimeInformation.OSArchitecture} | " +
-            $"进程架构 {RuntimeInformation.ProcessArchitecture} | {RuntimeInformation.FrameworkDescription} | PID {Environment.ProcessId}");
+            $"进程架构 {RuntimeInformation.ProcessArchitecture} | {RuntimeInformation.FrameworkDescription} | PID {System.Diagnostics.Process.GetCurrentProcess().Id}");
 
         // 远程桌面 / 虚拟显示器切换时，DWM 与 D3D 会重建，是“卡死 2 秒后崩溃”的常见触发点，留个时间戳。
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
@@ -111,7 +112,7 @@ public partial class App : Application
             {
                 using (process)
                 {
-                    if (process.Id == Environment.ProcessId)
+                    if (process.Id == System.Diagnostics.Process.GetCurrentProcess().Id)
                     {
                         continue;
                     }

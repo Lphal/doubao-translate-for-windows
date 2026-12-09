@@ -39,7 +39,7 @@ public sealed class SelectionCoordinator : IDisposable
 
     private CancellationTokenSource? authWaitCts;
 
-    private SelectionCapture? lastCapture;
+    private int selectionTranslationVersion;
 
     /// <summary>只记一次：确认钩子真的在工作（排障时区分“没收到鼠标”和“读不到选区”）。</summary>
     private bool loggedFirstMouseEvent;
@@ -123,6 +123,7 @@ public sealed class SelectionCoordinator : IDisposable
     {
         pendingCaptureCts?.Cancel();
         pendingCaptureCts = null;
+        selectionTranslationVersion++;
         authWaitCts?.Cancel();
         authWaitCts = null;
         hook.Message -= OnHookMessage;
@@ -188,7 +189,6 @@ public sealed class SelectionCoordinator : IDisposable
         pendingCaptureCts?.Cancel();
         pendingCaptureCts = null;
         panels.HideAll();
-        lastCapture = null;
     }
 
     /// <summary>
@@ -272,7 +272,7 @@ public sealed class SelectionCoordinator : IDisposable
         pendingCaptureCts = cts;
         _ = GuardedAsync(() => ShowBubbleAfterSelectionAsync(clickCount, mouseLocation, cts), "显示划词气泡");
 
-        var elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        var elapsed = FrameworkCompat.GetElapsedTime(started).TotalMilliseconds;
         if (elapsed > 200)
         {
             AppLog.Info($"鼠标抬起处理耗时 {elapsed:F0} ms（正常应小于 1 ms）。");
@@ -284,24 +284,15 @@ public sealed class SelectionCoordinator : IDisposable
         NativePoint mouseLocation,
         CancellationTokenSource cts)
     {
-        try
-        {
-            await Task.Delay(220, cts.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        if (cts.IsCancellationRequested)
-        {
-            return;
-        }
-
-        // 黑名单检查要跨进程查前台程序名，放到线程池执行，避免在 UI 线程上等待。
+        // 安全检查与短暂的选区稳定等待同时进行，避免串行等待。
         bool enabled;
         try
         {
-            enabled = await IsAutoSelectionEnabledAsync(cts.Token);
+            var enabledTask = IsAutoSelectionEnabledAsync(cts.Token);
+            var settleTask = Task.Delay(100, cts.Token);
+            enabled = await enabledTask;
+            await settleTask;
+            cts.Token.ThrowIfCancellationRequested();
         }
         catch (OperationCanceledException)
         {
@@ -332,7 +323,7 @@ public sealed class SelectionCoordinator : IDisposable
             // 新的点击已经接管：这次读取作废，不当成错误记录。
             return;
         }
-        var captureMilliseconds = Stopwatch.GetElapsedTime(captureStarted).TotalMilliseconds;
+        var captureMilliseconds = FrameworkCompat.GetElapsedTime(captureStarted).TotalMilliseconds;
         if (captureMilliseconds > 500)
         {
             AppLog.Info(
@@ -345,16 +336,10 @@ public sealed class SelectionCoordinator : IDisposable
         }
         if (capture is null)
         {
-            lastCapture = null;
             panels.HideBubble();
             return;
         }
-        if (capture == lastCapture && panels.IsBubbleVisible)
-        {
-            return;
-        }
-        lastCapture = capture;
-        panels.ShowBubble(capture.Value);
+        panels.ShowBubble(capture.Value, mouseLocation);
     }
 
     private void OnApplicationMouseDown(object sender, MouseButtonEventArgs e)
@@ -373,6 +358,8 @@ public sealed class SelectionCoordinator : IDisposable
             return;
         }
         panels.HideBubble();
+        var version = ++selectionTranslationVersion;
+        authWaitCts?.Cancel();
 
         if (model.AuthState.Kind == DoubaoTranslateCore.AuthStatusKind.Checking)
         {
@@ -395,10 +382,11 @@ public sealed class SelectionCoordinator : IDisposable
         // 避免这段准备时间被误认为快捷键没有响应。
         if (showResultImmediately)
         {
+            model.PrepareSelectionTranslation(capture.Text, capture.FormattedText);
             panels.ShowResult(capture.Anchor);
         }
 
-        _ = GuardedAsync(() => TranslateWithFormattingAsync(capture), "翻译划词内容");
+        _ = GuardedAsync(() => TranslateWithFormattingAsync(capture, version), "翻译划词内容");
     }
 
     private async Task TranslateAfterAuthCheckAsync(
@@ -430,7 +418,7 @@ public sealed class SelectionCoordinator : IDisposable
         }
     }
 
-    private async Task TranslateWithFormattingAsync(SelectionCapture capture)
+    private async Task TranslateWithFormattingAsync(SelectionCapture capture, int version)
     {
         // 富文本只是锦上添花：补全失败也必须用已读到的原文继续翻译，
         // 否则结果面板会一直停在空白状态（异常在 fire-and-forget 任务里会被静默丢弃）。
@@ -443,7 +431,10 @@ public sealed class SelectionCoordinator : IDisposable
         {
             AppLog.Error("补全划词富文本失败", error);
         }
-        model?.TranslateSelection(enriched.Text, enriched.FormattedText);
+        if (version == selectionTranslationVersion)
+        {
+            model?.TranslateSelection(enriched.Text, enriched.FormattedText);
+        }
     }
 
     public void Dispose()

@@ -22,7 +22,9 @@ public sealed class TranslationLanguageClient
         byte[] data;
         try
         {
-            data = await Client.GetByteArrayAsync(Endpoint, timeoutSource.Token);
+            using var response = await Client.GetAsync(Endpoint, timeoutSource.Token);
+            response.EnsureSuccessStatusCode();
+            data = await response.Content.ReadAsByteArrayAsync();
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException)
         {
@@ -34,11 +36,10 @@ public sealed class TranslationLanguageClient
 
     private static HttpClient CreateClient()
     {
-        var handler = new SocketsHttpHandler
+        var handler = new HttpClientHandler
         {
             UseCookies = false,
-            ConnectTimeout = TimeSpan.FromSeconds(15),
-            AutomaticDecompression = DecompressionMethods.All,
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
         };
         var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         client.DefaultRequestHeaders.TryAddWithoutValidation("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");

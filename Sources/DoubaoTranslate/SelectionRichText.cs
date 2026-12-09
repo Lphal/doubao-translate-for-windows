@@ -150,12 +150,14 @@ public static class SelectionRichText
     private static string VisibleContent(string text)
     {
         var builder = new StringBuilder(text.Length);
-        foreach (var rune in text.EnumerateRunes())
+        for (var i = 0; i < text.Length; i++)
         {
-            if (Rune.IsLetterOrDigit(rune))
+            if (char.IsLetterOrDigit(text, i))
             {
-                builder.Append(rune.ToString());
+                builder.Append(text[i]);
+                if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1])) builder.Append(text[++i]);
             }
+            else if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1])) i++;
         }
         return builder.ToString();
     }

@@ -49,13 +49,14 @@ public sealed class SelectionPanels
 
     public bool IsResultPinned => resultPanel.IsPinned;
 
-    public void ShowBubble(SelectionCapture capture)
+    public void ShowBubble(SelectionCapture capture, NativePoint mouseLocation)
     {
         currentCapture = capture;
         var scale = WindowSupport.GetDpiScale(bubblePanel);
-        var anchor = ToDip(capture.Anchor, scale);
+        var mouseAnchor = new NativeRect(mouseLocation.X, mouseLocation.Y, mouseLocation.X + 1, mouseLocation.Y + 1);
+        var anchor = ToDip(mouseAnchor, scale);
         var size = new Size(bubblePanel.Width, bubblePanel.Height);
-        var origin = BubbleOrigin(anchor, size, WorkAreaInDip(capture.Anchor, scale));
+        var origin = BubbleOrigin(anchor, size, WorkAreaInDip(mouseAnchor, scale));
         Move(bubblePanel, origin, scale);
         if (!bubblePanel.IsVisible)
         {

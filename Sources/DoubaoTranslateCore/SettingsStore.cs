@@ -126,7 +126,10 @@ public sealed class SettingsStore
             }
             var temporaryPath = path + ".tmp";
             File.WriteAllText(temporaryPath, root.ToJsonString(FileOptions));
-            File.Move(temporaryPath, path, overwrite: true);
+            if (File.Exists(path))
+                File.Replace(temporaryPath, path, null);
+            else
+                File.Move(temporaryPath, path);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

@@ -136,7 +136,7 @@ public sealed class LowLevelMouseHook : IDisposable
         {
             var data = Marshal.PtrToStructure<NativeMethods.MSLLHOOKSTRUCT>(lParam);
             Message?.Invoke(message, data.pt);
-            var forwarded = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            var forwarded = FrameworkCompat.GetElapsedTime(start).TotalMilliseconds;
             if (forwarded > SlowForwardMilliseconds)
             {
                 LogSlowForward(forwarded, message);
@@ -149,7 +149,7 @@ public sealed class LowLevelMouseHook : IDisposable
         }
 
         var result = NativeMethods.CallNextHookEx(handle, nCode, wParam, lParam);
-        var total = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        var total = FrameworkCompat.GetElapsedTime(start).TotalMilliseconds;
         if (total > SlowCallbackMilliseconds)
         {
             LogSlowChain(total);
@@ -163,7 +163,7 @@ public sealed class LowLevelMouseHook : IDisposable
         var now = Stopwatch.GetTimestamp();
         var last = Interlocked.Read(ref lastSlowLogTimestamp);
         if (last != 0 &&
-            Stopwatch.GetElapsedTime(last, now) < SlowLogInterval)
+            FrameworkCompat.GetElapsedTime(last, now) < SlowLogInterval)
         {
             return;
         }
@@ -178,7 +178,7 @@ public sealed class LowLevelMouseHook : IDisposable
         var now = Stopwatch.GetTimestamp();
         var last = Interlocked.Read(ref lastSlowLogTimestamp);
         if (last != 0 &&
-            Stopwatch.GetElapsedTime(last, now) < SlowLogInterval)
+            FrameworkCompat.GetElapsedTime(last, now) < SlowLogInterval)
         {
             return;
         }

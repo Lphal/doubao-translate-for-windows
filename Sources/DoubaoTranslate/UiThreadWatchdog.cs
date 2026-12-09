@@ -48,16 +48,16 @@ internal sealed class UiThreadWatchdog : IDisposable
                 var started = Stopwatch.GetTimestamp();
                 var operation = dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
                 var nextLog = BlockedThreshold;
-                while (!operation.Task.Wait(Interval, token))
+                while (!operation.Task.Wait((int)Interval.TotalMilliseconds, token))
                 {
-                    var elapsed = Stopwatch.GetElapsedTime(started);
+                    var elapsed = FrameworkCompat.GetElapsedTime(started);
                     if (elapsed >= nextLog)
                     {
                         AppLog.Info($"UI 队列探测已等待 {elapsed.TotalMilliseconds:F0} ms，尚未执行。{DescribeMemory()}");
                         nextLog = elapsed + LogThrottle;
                     }
                 }
-                var total = Stopwatch.GetElapsedTime(started);
+                var total = FrameworkCompat.GetElapsedTime(started);
                 if (total >= BlockedThreshold)
                 {
                     AppLog.Info($"UI 队列探测已恢复，总等待 {total.TotalMilliseconds:F0} ms。{DescribeMemory()}");

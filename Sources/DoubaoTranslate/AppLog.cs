@@ -43,10 +43,10 @@ public static class AppLog
                         var previous = $"{LogPath}.{index}";
                         if (File.Exists(previous))
                         {
-                            File.Move(previous, $"{LogPath}.{index + 1}", overwrite: true);
+                            FrameworkCompat.MoveOverwrite(previous, $"{LogPath}.{index + 1}");
                         }
                     }
-                    File.Move(LogPath, $"{LogPath}.1", overwrite: true);
+                    FrameworkCompat.MoveOverwrite(LogPath, $"{LogPath}.1");
                 }
                 File.AppendAllText(
                     LogPath,

@@ -65,7 +65,7 @@ internal static class SelectionAutomationWorker
         await Gate.WaitAsync(cancellationToken);
         try
         {
-            var executable = Environment.ProcessPath;
+            var executable = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName;
             if (string.IsNullOrEmpty(executable))
             {
                 AppLog.Info("UI Automation 辅助进程启动失败：无法确定程序路径。");
@@ -78,16 +78,15 @@ internal static class SelectionAutomationWorker
                 RedirectStandardOutput = true,
                 StandardOutputEncoding = Encoding.UTF8,
             };
-            if (string.Equals(Path.GetFileNameWithoutExtension(executable), "dotnet", StringComparison.OrdinalIgnoreCase))
+            start.Arguments = string.Join(" ", new[]
             {
-                start.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
-            }
-            start.ArgumentList.Add(WorkerArgument);
-            start.ArgumentList.Add(app.Window.ToInt64().ToString(CultureInfo.InvariantCulture));
-            start.ArgumentList.Add(app.ProcessId.ToString(CultureInfo.InvariantCulture));
-            start.ArgumentList.Add(anchor.HasValue ? "1" : "0");
-            start.ArgumentList.Add((anchor?.X ?? 0).ToString(CultureInfo.InvariantCulture));
-            start.ArgumentList.Add((anchor?.Y ?? 0).ToString(CultureInfo.InvariantCulture));
+                WorkerArgument,
+                app.Window.ToInt64().ToString(CultureInfo.InvariantCulture),
+                app.ProcessId.ToString(CultureInfo.InvariantCulture),
+                anchor.HasValue ? "1" : "0",
+                (anchor?.X ?? 0).ToString(CultureInfo.InvariantCulture),
+                (anchor?.Y ?? 0).ToString(CultureInfo.InvariantCulture)
+            });
 
             using var process = new Process { StartInfo = start };
             var started = false;
@@ -101,8 +100,8 @@ internal static class SelectionAutomationWorker
                 started = true;
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 timeout.CancelAfter(Timeout);
-                var outputTask = process.StandardOutput.ReadToEndAsync(timeout.Token);
-                await process.WaitForExitAsync(timeout.Token);
+                var outputTask = process.StandardOutput.ReadToEndAsync();
+                await Task.Run(() => { while (!process.WaitForExit(100)) timeout.Token.ThrowIfCancellationRequested(); }, timeout.Token);
                 var output = await outputTask;
                 cancellationToken.ThrowIfCancellationRequested();
                 if (process.ExitCode != 0)
@@ -135,8 +134,8 @@ internal static class SelectionAutomationWorker
                 {
                     if (started && !process.HasExited)
                     {
-                        process.Kill(entireProcessTree: true);
-                        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(1));
+                        process.Kill();
+                        await Task.Run(() => process.WaitForExit(1000));
                     }
                 }
                 catch (Exception error) when (error is InvalidOperationException or Win32Exception or TimeoutException)

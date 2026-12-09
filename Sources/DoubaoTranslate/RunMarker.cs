@@ -25,7 +25,7 @@ internal static class RunMarker
                 AppLog.Info(
                     $"上次运行没有正常退出（上次启动于 {previous}）——进程曾崩溃或被强制结束。");
             }
-            File.WriteAllText(MarkerPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}, PID {Environment.ProcessId}");
+            File.WriteAllText(MarkerPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}, PID {System.Diagnostics.Process.GetCurrentProcess().Id}");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

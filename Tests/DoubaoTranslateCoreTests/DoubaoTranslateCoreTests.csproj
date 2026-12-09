@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net472</TargetFramework>
     <RootNamespace>DoubaoTranslateCore.Tests</RootNamespace>
     <AssemblyName>DoubaoTranslateCoreTests</AssemblyName>
     <IsPackable>false</IsPackable>

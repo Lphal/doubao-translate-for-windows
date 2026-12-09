@@ -102,7 +102,7 @@ public sealed class TrayIconController : IDisposable
 
         try
         {
-            var path = Environment.ProcessPath;
+            var path = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName;
             if (!string.IsNullOrEmpty(path))
             {
                 return System.Drawing.Icon.ExtractAssociatedIcon(path);

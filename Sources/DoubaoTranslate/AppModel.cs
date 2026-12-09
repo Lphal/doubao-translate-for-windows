@@ -505,6 +505,27 @@ public sealed class AppModel : ObservableObject
         MainOutputMaxLines = clamped;
     }
 
+    /// <summary>展示结果窗前清除上一笔结果，并立即显示本次原文和加载状态。</summary>
+    public void PrepareSelectionTranslation(string text, string? formattedText = null)
+    {
+        autoTranslateCts?.Cancel();
+        translationCts?.Cancel();
+        translationCts = null;
+        if (OutputState(lastOrigin).IsTranslating)
+        {
+            UpdateOutputState(lastOrigin, state => state.IsTranslating = false);
+        }
+        var request = new TranslationRequest(text, SourceLanguageCode, TargetLanguageCode, Service, formattedText);
+        UpdateOutputState(TranslationOrigin.Selection, state =>
+        {
+            state.Result = null;
+            state.ErrorMessage = null;
+            state.IsTranslating = true;
+            state.Request = request;
+        });
+        lastOrigin = TranslationOrigin.Selection;
+    }
+
     public void TranslateSelection(string text, string? formattedText = null)
     {
         autoTranslateCts?.Cancel();

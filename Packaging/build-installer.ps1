@@ -22,7 +22,7 @@ $distDir = Join-Path $root "dist\$Configuration"
 function Find-Makensis {
     if ($NsisDir) {
         $candidate = Join-Path $NsisDir 'makensis.exe'
-        if (Test-Path $candidate) { return $candidate }
+        if (Test-Path $candidate) { return (Resolve-Path $candidate).Path }
     }
     $candidates = @(
         (Join-Path $env:LOCALAPPDATA 'Programs\nsis-3.11\makensis.exe'),
@@ -47,13 +47,16 @@ if (-not $makensis) {
 "@
 }
 
-# 1. 发布自包含程序
+# 1. 发布 .NET Framework 程序
 if (-not $SkipPublish) {
     & (Join-Path $PSScriptRoot 'build.ps1') -Configuration $Configuration
 }
 
 if (-not (Test-Path (Join-Path $distDir 'DoubaoTranslate.exe'))) {
     throw "发布目录不存在或缺少 DoubaoTranslate.exe：$distDir"
+}
+if (Test-Path (Join-Path $distDir 'coreclr.dll')) {
+    throw "发布目录包含旧版 .NET 运行时文件：$distDir。请先移走或清理该目录，再重新构建。"
 }
 
 # 安装包版本取自实际发布文件，避免 SkipPublish 使用错误的版本号。

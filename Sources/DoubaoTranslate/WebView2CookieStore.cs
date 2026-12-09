@@ -71,7 +71,7 @@ public sealed class WebView2CookieStore : IDisposable
     /// </summary>
     public async Task<CoreWebView2Environment> EnsureEnvironmentAsync()
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
+        if (disposed) throw new ObjectDisposedException(GetType().FullName);
         if (environmentTask is null || environmentTask.IsFaulted || environmentTask.IsCanceled)
         {
             environmentTask = CreateEnvironmentAsync();
@@ -123,7 +123,7 @@ public sealed class WebView2CookieStore : IDisposable
     /// <summary>登录页的 WebView2 就绪后调用，把登录页与本地缓存里的 Cookie 合并成一份。</summary>
     public async Task AttachAsync(CoreWebView2CookieManager manager)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
+        if (disposed) throw new ObjectDisposedException(GetType().FullName);
         liveCookieManager = manager;
         try
         {
@@ -296,7 +296,7 @@ public sealed class WebView2CookieStore : IDisposable
     /// <summary>退出登录：删除 doubao.com 及其子域名下的全部 Cookie。</summary>
     public async Task DeleteDoubaoCookiesAsync()
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
+        if (disposed) throw new ObjectDisposedException(GetType().FullName);
         var manager = liveCookieManager;
         lock (gate)
         {
@@ -436,7 +436,7 @@ public sealed class WebView2CookieStore : IDisposable
                         break;
                     }
                 case "path":
-                    if (attribute.StartsWith('/'))
+                    if (attribute.StartsWith("/", StringComparison.Ordinal))
                     {
                         path = attribute;
                     }
@@ -577,7 +577,7 @@ public sealed class WebView2CookieStore : IDisposable
             }
             var temporaryPath = statePath + ".tmp";
             File.WriteAllBytes(temporaryPath, protectedBytes);
-            File.Move(temporaryPath, statePath, overwrite: true);
+            if (File.Exists(statePath)) File.Replace(temporaryPath, statePath, null); else File.Move(temporaryPath, statePath);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

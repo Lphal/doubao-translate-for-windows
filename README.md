@@ -1,6 +1,6 @@
 # 豆包翻译（Windows）
 
-macOS 版 [豆包翻译](../doubao-translate-for-mac) 的 Windows 原生移植，使用 WPF 重写。保留豆包浏览器插件中的划词翻译和输入翻译，不包含提问、对话历史或建议追问。
+macOS 版 [豆包翻译](../doubao-translate-for-mac) 的 Windows 原生移植，使用 .NET Framework 4.7.2 和 WPF 重写。保留豆包浏览器插件中的划词翻译和输入翻译，不包含提问、对话历史或建议追问。
 
 ## 功能
 
@@ -16,7 +16,7 @@ macOS 版 [豆包翻译](../doubao-translate-for-mac) 的 Windows 原生移植�
 
 - Windows 10 1809 及以上（Windows 11 上图标与圆角效果更完整）。
 - Microsoft Edge WebView2 运行时（Windows 11 已预装；Windows 10 需[单独安装](https://developer.microsoft.com/microsoft-edge/webview2/)）。
-- 不需要 .NET 运行时（发布包默认自带运行时）。
+- .NET Framework 4.7.2 或更高版本（Windows 10 1809 及更高版本通常自带）。
 
 ## 生成安装包
 
@@ -39,17 +39,11 @@ macOS 版 [豆包翻译](../doubao-translate-for-mac) 的 Windows 原生移植�
 
 ## 本地构建
 
-要求 .NET 10 SDK，以及 PowerShell 5.1 及以上。
+要求 .NET SDK（包含支持 .NET Framework 的构建工具）、.NET Framework 4.7.2 开发者包，以及 PowerShell 5.1 及以上。
 
 ```powershell
-.\Packaging\build.ps1              # 自包含发布到 dist\Release（目标机器无需安装 .NET）
+.\Packaging\build.ps1              # 发布到 dist\Release，使用系统的 .NET Framework
 .\dist\Release\DoubaoTranslate.exe
-```
-
-如果目标机器已安装 .NET 10 桌面运行时，可以用更小的框架依赖发布：
-
-```powershell
-.\Packaging\build.ps1 -FrameworkDependent
 ```
 
 Windows 图标由 `Packaging\make-icon.ps1` 从 `Packaging\icons` 下的 PNG 生成（会先裁掉 macOS 图标规范的透明边距，让图形铺满 Windows 图标画布）；`build.ps1` 在缺少 `app.ico` 时会自动调用。

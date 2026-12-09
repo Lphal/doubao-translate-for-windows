@@ -86,7 +86,7 @@ public static class ArticleStreamTranslationParser
 
         var indexedText = string.Join(
             "",
-            translatedItems.Keys.Order().Select(index => translatedItems[index]));
+            translatedItems.Keys.OrderBy(key => key).Select(index => translatedItems[index]));
         var text = (indexedText + string.Join("", unindexedFragments)).Trim();
         if (text.Length == 0)
         {
@@ -105,15 +105,15 @@ public static class ArticleStreamTranslationParser
 
     private static List<string> Payloads(string body)
     {
-        var blocks = body.Replace("\r\n", "\n").Replace('\r', '\n').Split("\n\n");
-        if (blocks.Any(block => block.Contains("data:", StringComparison.Ordinal)))
+        var blocks = body.Replace("\r\n", "\n").Replace('\r', '\n').Split(new[] { "\n\n" }, StringSplitOptions.None);
+        if (blocks.Any(block => block.IndexOf("data:", StringComparison.Ordinal) >= 0))
         {
             var payloads = new List<string>();
             foreach (var block in blocks)
             {
                 var lines = SplitLines(block)
                     .Where(line => line.StartsWith("data:", StringComparison.Ordinal))
-                    .Select(line => line[5..].Trim())
+                    .Select(line => line.Substring(5).Trim())
                     .Where(line => line.Length > 0)
                     .ToList();
                 if (lines.Count > 0)
@@ -125,7 +125,7 @@ public static class ArticleStreamTranslationParser
         }
 
         return SplitLines(body)
-            .Select(line => line.StartsWith("data:", StringComparison.Ordinal) ? line[5..].Trim() : line.Trim())
+            .Select(line => line.StartsWith("data:", StringComparison.Ordinal) ? line.Substring(5).Trim() : line.Trim())
             .Where(line => line.Length > 0)
             .ToList();
     }
