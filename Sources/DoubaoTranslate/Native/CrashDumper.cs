@@ -9,7 +9,7 @@ namespace DoubaoTranslate.Native;
 
 /// <summary>
 /// 原生崩溃兜底。托管异常有 AppDomain 处理器，但访问违例、D3D 设备丢失、显卡驱动崩溃
-/// 这类原生异常不经过 .NET，进程会直接消失、error.log 什么都不留（用户看到的就是“闪退”）。
+/// 这类原生异常不经过 .NET，进程可能直接消失，日志无法记录（用户看到的就是“闪退”）。
 ///
 /// 这里挂一个进程级未处理异常过滤器，在系统终止进程前记录异常码 / 出错模块，
 /// 并写一份小型转储到 %LOCALAPPDATA%\DoubaoTranslate\dumps。

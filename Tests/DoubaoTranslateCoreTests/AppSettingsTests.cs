@@ -28,6 +28,18 @@ public sealed class AppSettingsTests
     }
 
     [Fact]
+    public void RichTextDefaultsOffAndPersists()
+    {
+        var store = MakeStore();
+        var settings = new AppSettings(store);
+        Assert.False(settings.RichTextEnabled);
+        settings.RichTextEnabled = true;
+        Assert.True(new AppSettings(store).RichTextEnabled);
+        settings.RichTextEnabled = false;
+        Assert.False(new AppSettings(store).RichTextEnabled);
+    }
+
+    [Fact]
     public void SelectionBlacklistRoundTrips()
     {
         var store = MakeStore();

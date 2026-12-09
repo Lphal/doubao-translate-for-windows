@@ -42,6 +42,11 @@ public partial class SettingsWindow : Window
                 selectionToggle.IsChecked = model.SelectionTranslationEnabled;
                 syncing = false;
                 break;
+            case nameof(AppModel.RichTextEnabled):
+                syncing = true;
+                richTextToggle.IsChecked = model.RichTextEnabled;
+                syncing = false;
+                break;
             case nameof(AppModel.ShortcutOption):
                 syncing = true;
                 SelectShortcut(model.ShortcutOption);
@@ -69,6 +74,7 @@ public partial class SettingsWindow : Window
     {
         syncing = true;
         selectionToggle.IsChecked = model.SelectionTranslationEnabled;
+        richTextToggle.IsChecked = model.RichTextEnabled;
         SelectShortcut(model.ShortcutOption);
         syncing = false;
         RefreshLineLabels();
@@ -203,6 +209,11 @@ public partial class SettingsWindow : Window
         {
             model.SetSelectionTranslationEnabled(selectionToggle.IsChecked == true);
         }
+    }
+
+    private void OnRichTextToggleChanged(object sender, RoutedEventArgs e)
+    {
+        if (!syncing) model.SetRichTextEnabled(richTextToggle.IsChecked == true);
     }
 
     private void OnShortcutChanged(object sender, SelectionChangedEventArgs e)

@@ -166,6 +166,17 @@ GET /samantha/plugin/translation/language_list
 
 ## 划词实现结论（Windows 版）
 
+插件 1.38.0 的 `static/js/async/select-bar.js` 中，网页划词路径可以直接克隆选区的 DOM 节点，遍历节点并将标题、列表、链接、代码及强调等标签编码为带编号的占位标记，同时保留标签元数据和链接的 `href`，供结果还原；代码片段使用原内容还原。这是浏览器内的实现；Windows 应用跨进程读取其他程序时不能直接使用网页 DOM，目前通过 UI Automation 获取文字，并在支持的程序中通过剪贴板补充格式。两者的选区来源和格式处理方式不同，也不能仅凭该路径推断插件正文翻译接口的处理细节。
+
+### 正文接口的占位标记探测
+
+2026-12-09 使用当前 `stream_article_translate` 接口、合成短句和两层嵌套的 `<b0>`、`<b1>` 标记，对三个服务分别测试英译中和中译英，每种组合重复两次：
+
+- 火山：英译中两次保留，中译英两次均没有原样保留四个标记。
+- 豆包、微软：两个方向的四次请求均按原顺序原样保留四个标记。
+
+本次探测仅检查标记的原样数量和顺序，并未证明译文语义、所有格式或其他输入可靠。正文接口和插件的消息翻译链路不同，因此结果不能推断插件消息链路的表现。由于至少一种服务和语言组合未保留标记，不能将该方案作为所有服务的通用实现。探测代码位于 `Tests/DoubaoTranslateWindowsTests/PlaceholderProbeTests.cs`；只有显式设置 `DOUBAO_RUN_MARKER_PROBE=1` 才会使用当前登录态发送合成文本。
+
 - 首选 UI Automation 读取 `TextPattern` 的选区：`AutomationElement.FocusedElement` → `TextPattern.GetSelection()`，选区矩形取自 `GetBoundingRectangles()`（物理像素），用作浮层锚点。
 - 浏览器、Electron 等应用可能延迟构建无障碍树，因此查询不到时会间隔 150ms 重试两次。
 - 对仍无法读取选区的白名单应用，可使用恢复剪贴板的 `Ctrl+C` 兜底；只允许拖选 / 双击手势触发。

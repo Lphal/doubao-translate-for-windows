@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Text;
+using System.Windows.Threading;
 using DoubaoTranslate.Native;
 using DoubaoTranslateCore;
 
@@ -97,7 +98,8 @@ public static class SelectionReader
     public static async Task<SelectionCapture?> CaptureWithFallbackAsync(
         NativePoint? preferredAnchor,
         bool allowCopyFallback,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool includeFormatting = true)
     {
         if (GetForegroundApp() is not { } originalApp)
         {
@@ -118,7 +120,7 @@ public static class SelectionReader
         {
             return null;
         }
-        return await CaptureViaCopyAsync(preferredAnchor, cancellationToken, originalApp);
+        return await CaptureViaCopyAsync(preferredAnchor, cancellationToken, originalApp, includeFormatting: includeFormatting);
     }
 
     /// <summary>
@@ -128,9 +130,16 @@ public static class SelectionReader
     public static async Task<SelectionCapture> EnrichFormattingAsync(
         SelectionCapture capture,
         CancellationToken cancellationToken)
+        => await EnrichFormattingAsync(capture, cancellationToken, null);
+
+    internal static async Task<SelectionCapture> EnrichFormattingAsync(
+        SelectionCapture capture,
+        CancellationToken cancellationToken,
+        SelectionTranslationTrace? trace)
     {
         if (capture.FormattedText is not null)
         {
+            trace?.Log("富文本：选区已带格式，跳过复制");
             return capture;
         }
 
@@ -138,22 +147,28 @@ public static class SelectionReader
             GetForegroundApp() is not { } app || !FallbackProcessNames.Contains(app.ProcessName) ||
             app.Window != capture.SourceWindow || app.ProcessId != capture.SourceProcessId)
         {
+            trace?.Log("富文本：来源不支持或焦点已变化，跳过复制");
             return capture;
         }
 
         var anchorPoint = new NativePoint(capture.Anchor.Left, capture.Anchor.Top);
-        if (await CaptureViaCopyAsync(anchorPoint, cancellationToken, app) is not { } copied ||
-            !SelectionRichText.MatchesSelection(copied.Text, capture.Text))
+        if (await CaptureViaCopyAsync(anchorPoint, cancellationToken, app, trace) is not { } copied)
         {
+            trace?.Log("富文本：未读取到复制内容，使用原选区");
             return capture;
         }
+        var matchStarted = Stopwatch.GetTimestamp();
+        var matches = SelectionRichText.MatchesSelection(copied.Text, capture.Text);
+        trace?.Log($"富文本：选区内容核对完成，匹配={matches}", matchStarted);
+        if (!matches) return capture;
+        trace?.Log($"富文本：补全结束，含格式={copied.FormattedText is not null}");
         return capture with { Text = copied.Text, FormattedText = copied.FormattedText };
     }
 
     /// <summary>翻译剪贴板：读取文字与富文本格式，在鼠标位置弹出结果。</summary>
-    public static async Task<SelectionCapture?> ClipboardCaptureAsync()
+    public static async Task<SelectionCapture?> ClipboardCaptureAsync(bool includeFormatting = true)
     {
-        var content = await ReadClipboardAsync();
+        var content = await ReadClipboardAsync(includeFormatting);
         if (content.Text is null || content.Text.Length == 0)
         {
             return null;
@@ -164,7 +179,7 @@ public static class SelectionReader
         {
             return null;
         }
-        var formattedText = SelectionRichText.MarkdownFromRichText(content.Rtf, content.Html, text);
+        var formattedText = includeFormatting ? SelectionRichText.MarkdownFromRichText(content.Rtf, content.Html, text) : null;
         return new SelectionCapture(text, MouseAnchor(null), formattedText);
     }
 
@@ -331,10 +346,13 @@ public static class SelectionReader
     private static async Task<SelectionCapture?> CaptureViaCopyAsync(
         NativePoint? preferredAnchor,
         CancellationToken cancellationToken,
-        ForegroundApp? expectedApp = null)
+        ForegroundApp? expectedApp = null,
+        SelectionTranslationTrace? trace = null,
+        bool includeFormatting = true)
     {
         if (isCopyFallbackActive)
         {
+            trace?.Log("富文本：已有复制任务，跳过本次复制");
             return null;
         }
 
@@ -348,11 +366,13 @@ public static class SelectionReader
         }
 
         isCopyFallbackActive = true;
+        Task? restoreTask = null;
         try
         {
             var snapshotStarted = Stopwatch.GetTimestamp();
             var snapshot = TakeClipboardSnapshot();
             var snapshotElapsed = FrameworkCompat.GetElapsedTime(snapshotStarted);
+            trace?.Log($"富文本：剪贴板快照完成，成功={snapshot is not null}", snapshotStarted);
             if (snapshotElapsed > TimeSpan.FromMilliseconds(500))
             {
                 AppLog.Info($"剪贴板快照耗时 {snapshotElapsed.TotalMilliseconds:F0} ms，成功={snapshot is not null}。");
@@ -363,7 +383,10 @@ public static class SelectionReader
             {
                 return null;
             }
+            var sendStarted = Stopwatch.GetTimestamp();
             SendCopyShortcut();
+            trace?.Log("富文本：发送复制快捷键完成", sendStarted);
+            var waitStarted = Stopwatch.GetTimestamp();
 
             ClipboardContent content = default;
             uint copiedSequence = 0;
@@ -383,17 +406,22 @@ public static class SelectionReader
                     continue;
                 }
 
-                content = await ReadClipboardAsync();
+                trace?.Log("富文本：等待复制完成", waitStarted);
+                var readStarted = Stopwatch.GetTimestamp();
+                content = await ReadClipboardAsync(includeFormatting);
+                trace?.Log("富文本：读取剪贴板格式完成", readStarted);
                 // 读取延迟渲染的格式也可能改变序列号，所以读完再记录。
                 copiedSequence = NativeMethods.GetClipboardSequenceNumber();
                 break;
             }
+            if (copiedSequence == 0) trace?.Log("富文本：等待复制结束，未检测到剪贴板变化", waitStarted);
 
             // 只在剪贴板仍然是我们刚写入的复制结果时恢复，避免覆盖用户期间的新复制。
             if (copiedSequence != 0 && NativeMethods.GetClipboardSequenceNumber() == copiedSequence && snapshot is not null)
             {
-                RestoreClipboardSnapshot(snapshot);
+                restoreTask = RestoreClipboardSnapshotAsync(snapshot, copiedSequence, trace);
             }
+            else trace?.Log("富文本：未恢复剪贴板（复制未完成、快照不可用或剪贴板已变化）");
 
             if (content.Text is null || content.Text.Length == 0)
             {
@@ -404,7 +432,8 @@ public static class SelectionReader
             {
                 return null;
             }
-            var htmlDocument = HtmlRichText.Parse(content.Html);
+            var htmlStarted = Stopwatch.GetTimestamp();
+            var htmlDocument = includeFormatting ? HtmlRichText.Parse(content.Html) : null;
             if (htmlDocument is not null)
             {
                 var htmlText = string.Join("\n", RichTextWalker.Walk(htmlDocument).Select(paragraph => paragraph.Text)).Trim();
@@ -415,7 +444,10 @@ public static class SelectionReader
                     text = htmlText;
                 }
             }
-            var formattedText = SelectionRichText.MarkdownFromRichText(content.Rtf, content.Html, text);
+            trace?.Log($"富文本：HTML 解析与文本核对完成，含 HTML={content.Html is not null}", htmlStarted);
+            var formatStarted = Stopwatch.GetTimestamp();
+            var formattedText = includeFormatting ? SelectionRichText.MarkdownFromRichText(content.Rtf, content.Html, text) : null;
+            trace?.Log($"富文本：格式转换完成，含 RTF={content.Rtf is not null}，生成格式={formattedText is not null}", formatStarted);
             return new SelectionCapture(text, MouseAnchor(preferredAnchor), formattedText, app.Window, app.ProcessId);
         }
         catch (Exception error) when (error is not OutOfMemoryException)
@@ -426,8 +458,16 @@ public static class SelectionReader
         }
         finally
         {
-            isCopyFallbackActive = false;
+            if (restoreTask is null) isCopyFallbackActive = false;
+            else _ = ReleaseCopyLockAfterRestoreAsync(restoreTask);
         }
+    }
+
+    private static async Task ReleaseCopyLockAfterRestoreAsync(Task restoreTask)
+    {
+        try { await restoreTask; }
+        catch (Exception error) when (error is not OutOfMemoryException) { AppLog.Error("剪贴板恢复任务失败", error); }
+        finally { isCopyFallbackActive = false; }
     }
 
     private static void SendCopyShortcut()
@@ -457,7 +497,7 @@ public static class SelectionReader
     /// 这里重试若干次；任何失败都返回空内容而**不抛异常**：
     /// 调用方是 fire-and-forget 的路径，异常抛出去会导致划词结果面板停在空白状态。
     /// </summary>
-    private static async Task<ClipboardContent> ReadClipboardAsync()
+    private static async Task<ClipboardContent> ReadClipboardAsync(bool includeFormatting = true)
     {
         for (var attempt = 0; attempt < 6; attempt++)
         {
@@ -470,8 +510,8 @@ public static class SelectionReader
                 }
                 return new ClipboardContent(
                     dataObject.GetData(DataFormats.UnicodeText) as string,
-                    dataObject.GetData(DataFormats.Rtf) as string,
-                    dataObject.GetData(DataFormats.Html) as string);
+                    includeFormatting ? dataObject.GetData(DataFormats.Rtf) as string : null,
+                    includeFormatting ? dataObject.GetData(DataFormats.Html) as string : null);
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
@@ -531,20 +571,85 @@ public static class SelectionReader
         }
     }
 
-    private static void RestoreClipboardSnapshot(List<(string Format, object Data)> snapshot)
+    private static Task RestoreClipboardSnapshotAsync(List<(string Format, object Data)> snapshot, uint expectedSequence, SelectionTranslationTrace? trace)
     {
+        var completion = new TaskCompletionSource<bool>();
+        var thread = new Thread(() =>
+        {
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
+            dispatcher.BeginInvoke(new Action(async () =>
+            {
+                var started = Stopwatch.GetTimestamp();
+                try
+                {
+                    var dataObject = new System.Windows.Forms.DataObject();
+                    foreach (var (format, data) in snapshot) dataObject.SetData(format, data);
+                    trace?.Log($"剪贴板恢复：准备数据完成，格式数={snapshot.Count}", started);
+                    var writeStarted = Stopwatch.GetTimestamp();
+                    var result = await ClipboardRestoreRetry.RunAsync(expectedSequence,
+                        NativeMethods.GetClipboardSequenceNumber,
+                        () => System.Windows.Forms.Clipboard.SetDataObject(dataObject, false, 0, 0),
+                        milliseconds => Task.Delay(milliseconds));
+                    if (result.Status == ClipboardRestoreStatus.Restored)
+                    {
+                        var comData = (System.Runtime.InteropServices.ComTypes.IDataObject)dataObject;
+                        var ownSequence = NativeMethods.GetClipboardSequenceNumber();
+                        if (OleIsCurrentClipboard(comData) != 0)
+                            result = new ClipboardRestoreResult(ClipboardRestoreStatus.Changed, result.Attempts);
+                        else
+                        {
+                            var flushStarted = Stopwatch.GetTimestamp();
+                            result = await ClipboardRestoreRetry.RunAsync(ownSequence,
+                                NativeMethods.GetClipboardSequenceNumber,
+                                () =>
+                                {
+                                    if (OleIsCurrentClipboard(comData) != 0)
+                                        throw new InvalidOperationException("剪贴板所有权已变化。");
+                                    var hr = OleFlushClipboard();
+                                    if (hr != 0) Marshal.ThrowExceptionForHR(hr);
+                                },
+                                milliseconds => Task.Delay(milliseconds));
+                            trace?.Log($"剪贴板恢复：持久化阶段结束，状态={result.Status}", flushStarted);
+                        }
+                    }
+                    var message = result.Status switch
+                    {
+                        ClipboardRestoreStatus.Restored => "成功",
+                        ClipboardRestoreStatus.Changed => "剪贴板已变化，已停止",
+                        _ => $"失败（{result.Error?.GetType().Name}，HRESULT=0x{result.Error?.HResult:X8}）"
+                    };
+                    trace?.Log($"剪贴板恢复：{message}，尝试 {result.Attempts} 次", writeStarted);
+                    if (trace is null && result.Status == ClipboardRestoreStatus.Failed && result.Error is not null)
+                        AppLog.Error("恢复剪贴板失败", result.Error);
+                    completion.TrySetResult(result.Status == ClipboardRestoreStatus.Restored);
+                }
+                catch (Exception error) when (error is not OutOfMemoryException)
+                {
+                    trace?.Log($"剪贴板恢复：准备或写入失败（{error.GetType().Name}，HRESULT=0x{error.HResult:X8}）", started);
+                    AppLog.Error("恢复剪贴板失败", error);
+                    completion.TrySetResult(false);
+                }
+                finally { dispatcher.BeginInvokeShutdown(DispatcherPriority.Background); }
+            }));
+            Dispatcher.Run();
+        }) { IsBackground = true, Name = "DoubaoTranslate.ClipboardRestore" };
+        thread.SetApartmentState(ApartmentState.STA);
         try
         {
-            var dataObject = new DataObject();
-            foreach (var (format, data) in snapshot)
-            {
-                dataObject.SetData(format, data);
-            }
-            Clipboard.SetDataObject(dataObject, copy: true);
+            thread.Start();
         }
-        catch (Exception error) when (error is COMException or InvalidOperationException or NotSupportedException)
+        catch (Exception error) when (error is not OutOfMemoryException)
         {
-            // 恢复失败时保留复制结果，不影响本次翻译。
+            AppLog.Error("启动剪贴板恢复线程失败", error);
+            completion.TrySetResult(false);
         }
+        return completion.Task;
     }
+
+    [DllImport("ole32.dll")]
+    private static extern int OleIsCurrentClipboard([MarshalAs(UnmanagedType.Interface)] System.Runtime.InteropServices.ComTypes.IDataObject dataObject);
+
+    [DllImport("ole32.dll")]
+    private static extern int OleFlushClipboard();
 }

@@ -39,6 +39,18 @@
                                Text="关闭后选中文字不再自动弹出翻译图标；快捷键与菜单翻译仍可使用。" />
 
                     <Grid Margin="0,14,0,0">
+                        <TextBlock Text="保留富文本格式" Style="{StaticResource SettingRowTitleStyle}" />
+                        <ToggleButton x:Name="richTextToggle"
+                                      Style="{StaticResource SwitchStyle}"
+                                      HorizontalAlignment="Right"
+                                      Checked="OnRichTextToggleChanged"
+                                      Unchecked="OnRichTextToggleChanged" />
+                    </Grid>
+                    <TextBlock Style="{StaticResource CaptionTextStyle}"
+                               Margin="0,6,0,0"
+                               Text="开启后尽量保留标题、链接等格式；划词时可能需要临时使用剪贴板。" />
+
+                    <Grid Margin="0,14,0,0">
                         <TextBlock Text="全局快捷键" Style="{StaticResource SettingRowTitleStyle}" />
                         <ComboBox x:Name="shortcutBox"
                                   HorizontalAlignment="Right"

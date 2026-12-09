@@ -25,4 +25,17 @@ public sealed class SelectionTranslationStateTests
         Assert.Null(model.SelectionResult);
         Assert.Null(model.SelectionErrorMessage);
     }
+
+    [Fact]
+    public void PreparingSelectionRespectsRichTextSetting()
+    {
+        var model = new AppModel(TranslationAPI.Shared, new AppSettings(SettingsStore.CreateInMemoryStore()));
+        var state = typeof(AppModel).GetField("selectionOutput", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(model)!;
+        var request = state.GetType().GetField("Request", BindingFlags.Instance | BindingFlags.Public)!;
+        model.PrepareSelectionTranslation("source", "# source");
+        Assert.Null(((TranslationRequest)request.GetValue(state)!).FormattedText);
+        model.SetRichTextEnabled(true);
+        model.PrepareSelectionTranslation("source", "# source");
+        Assert.Equal("# source", ((TranslationRequest)request.GetValue(state)!).FormattedText);
+    }
 }

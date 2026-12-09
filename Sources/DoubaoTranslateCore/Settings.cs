@@ -75,6 +75,7 @@ public sealed class AppSettings
         public const string Shortcut = "globalShortcut";
         public const string OnboardingCompleted = "onboardingCompleted";
         public const string SelectionTranslationEnabled = "selectionTranslationEnabled";
+        public const string RichTextEnabled = "richTextEnabled";
         public const string SelectionBlacklist = "selectionBlacklist";
         public const string SelectionResultMaxLines = "selectionResultMaxLines";
         public const string MainInputMaxLines = "mainInputMaxLines";
@@ -127,6 +128,13 @@ public sealed class AppSettings
     {
         get => store.GetBool(Key.SelectionTranslationEnabled) ?? true;
         set => store.SetBool(Key.SelectionTranslationEnabled, value);
+    }
+
+    /// <summary>翻译时保留标题、链接等格式，默认关闭。</summary>
+    public bool RichTextEnabled
+    {
+        get => store.GetBool(Key.RichTextEnabled) ?? false;
+        set => store.SetBool(Key.RichTextEnabled, value);
     }
 
     /// <summary>划词黑名单：这些应用里选中文字不自动弹出翻译。</summary>

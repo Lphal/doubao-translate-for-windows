@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -123,6 +124,12 @@ public sealed class TranslationAPI : ObservableObject
     public async Task<TranslationResult> TranslateAsync(
         TranslationRequest request,
         CancellationToken cancellationToken = default)
+        => await TranslateAsync(request, cancellationToken, null);
+
+    internal async Task<TranslationResult> TranslateAsync(
+        TranslationRequest request,
+        CancellationToken cancellationToken,
+        SelectionTranslationTrace? trace)
     {
         request.Validate();
 
@@ -133,70 +140,87 @@ public sealed class TranslationAPI : ObservableObject
                  Regex.IsMatch(formatted, @"\[[^\]]+\]\((?:\\.|[^)])+\)")))
             {
                 var blocks = Regex.Split(formatted, @"\r?\n\s*\r?\n");
-                var translated = new List<string>();
-                TranslationResult? firstResult = null;
-                foreach (var block in blocks)
+                using var limiter = new SemaphoreSlim(3, 3);
+                using var batchCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                var blockTasks = blocks.Where(block => !string.IsNullOrWhiteSpace(block)).Select(TranslateBlockAsync).ToArray();
+                var translated = await Task.WhenAll(blockTasks);
+                if (translated.Length > 0)
                 {
-                    if (string.IsNullOrWhiteSpace(block))
+                    return translated[0].Result with
                     {
-                        continue;
+                        SourceText = request.NormalizedText,
+                        TranslatedText = string.Join("\n\n", translated.Select(item => item.Text)),
+                        IsFormatted = true
+                    };
+                }
+
+                async Task<TranslationResult> TranslatePartAsync(TranslationRequest partRequest)
+                {
+                    await limiter.WaitAsync(batchCts.Token);
+                    try
+                    {
+                        return await TranslateUsingArticleStreamAsync(partRequest, batchCts.Token, trace);
                     }
+                    catch
+                    {
+                        batchCts.Cancel();
+                        throw;
+                    }
+                    finally
+                    {
+                        limiter.Release();
+                    }
+                }
+
+                async Task<(string Text, TranslationResult Result)> TranslateBlockAsync(string block)
+                {
                     var heading = Regex.Match(block, @"^(#{1,6})\s+(.+)$", RegexOptions.Singleline);
                     var text = heading.Success ? heading.Groups[2].Value : block;
                     var links = Regex.Matches(text, @"\[([^\]]+)\]\(((?:\\.|[^)])+)\)");
-                    TranslationResult part;
                     if (links.Count == 0)
                     {
                         var plain = MarkdownTextRenderer.PlainText(text);
-                        part = await TranslateUsingArticleStreamAsync(
-                            request with { Text = plain, FormattedText = heading.Success ? null : text }, cancellationToken);
+                        var part = await TranslatePartAsync(request with { Text = plain, FormattedText = heading.Success ? null : text });
+                        return (heading.Success ? heading.Groups[1].Value + " " + part.TranslatedText : part.TranslatedText, part);
                     }
-                    else
-                    {
-                        var result = new StringBuilder();
-                        TranslationResult? linkResult = null;
-                        var position = 0;
-                        foreach (Match link in links)
-                        {
-                            await AppendTranslatedTextAsync(text[position..link.Index], false);
-                            result.Append('[');
-                            await AppendTranslatedTextAsync(link.Groups[1].Value, true);
-                            result.Append("](").Append(link.Groups[2].Value).Append(')');
-                            position = link.Index + link.Length;
-                        }
-                        await AppendTranslatedTextAsync(text[position..], false);
-                        part = linkResult! with { TranslatedText = result.ToString() };
 
-                        async Task AppendTranslatedTextAsync(string fragment, bool escapeLinkText)
-                        {
-                            var content = fragment.Trim();
-                            if (content.Length == 0)
-                            {
-                                result.Append(fragment);
-                                return;
-                            }
-                            var start = fragment.IndexOf(content, StringComparison.Ordinal);
-                            result.Append(fragment[..start]);
-                            var translatedFragment = await TranslateUsingArticleStreamAsync(
-                                request with { Text = MarkdownTextRenderer.PlainText(content), FormattedText = null }, cancellationToken);
-                            linkResult ??= translatedFragment;
-                            var value = translatedFragment.TranslatedText;
-                            if (escapeLinkText)
-                            {
-                                value = value.Replace("\\", "\\\\").Replace("[", "\\[").Replace("]", "\\]");
-                            }
-                            result.Append(value).Append(fragment[(start + content.Length)..]);
-                        }
+                    var fragments = new List<Task<(string Text, TranslationResult? Result)>>();
+                    var position = 0;
+                    foreach (Match link in links)
+                    {
+                        fragments.Add(TranslateFragmentAsync(text[position..link.Index], false));
+                        fragments.Add(WrapLinkAsync(TranslateFragmentAsync(link.Groups[1].Value, true), link.Groups[2].Value));
+                        position = link.Index + link.Length;
                     }
-                    firstResult ??= part;
-                    translated.Add(heading.Success ? heading.Groups[1].Value + " " + part.TranslatedText : part.TranslatedText);
-                }
-                if (firstResult is not null)
-                {
-                    return firstResult with { SourceText = request.NormalizedText, TranslatedText = string.Join("\n\n", translated), IsFormatted = true };
+                    fragments.Add(TranslateFragmentAsync(text[position..], false));
+                    var parts = await Task.WhenAll(fragments);
+                    var first = parts.Select(part => part.Result).FirstOrDefault(part => part is not null);
+                    if (first is null) throw TranslationAPIError.InvalidResponse();
+                    var assembled = string.Concat(parts.Select(part => part.Text));
+                    return (heading.Success ? heading.Groups[1].Value + " " + assembled : assembled, first);
+
+                    async Task<(string Text, TranslationResult? Result)> TranslateFragmentAsync(string fragment, bool escapeLinkText)
+                    {
+                        var content = fragment.Trim();
+                        if (content.Length == 0)
+                        {
+                            return (fragment, null);
+                        }
+                        var start = fragment.IndexOf(content, StringComparison.Ordinal);
+                        var part = await TranslatePartAsync(request with { Text = MarkdownTextRenderer.PlainText(content), FormattedText = null });
+                        var value = part.TranslatedText;
+                        if (escapeLinkText) value = value.Replace("\\", "\\\\").Replace("[", "\\[").Replace("]", "\\]");
+                        return (fragment[..start] + value + fragment[(start + content.Length)..], part);
+                    }
+
+                    async Task<(string Text, TranslationResult? Result)> WrapLinkAsync(Task<(string Text, TranslationResult? Result)> fragment, string url)
+                    {
+                        var result = await fragment;
+                        return ("[" + result.Text + "](" + url + ")", result.Result);
+                    }
                 }
             }
-            return await TranslateUsingArticleStreamAsync(request, cancellationToken);
+            return await TranslateUsingArticleStreamAsync(request, cancellationToken, trace);
         }
         catch (TranslationApiException error) when (error.Kind == TranslationAPIErrorKind.AuthenticationExpired)
         {
@@ -226,7 +250,8 @@ public sealed class TranslationAPI : ObservableObject
 
     private async Task<TranslationResult> TranslateUsingArticleStreamAsync(
         TranslationRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        SelectionTranslationTrace? trace)
     {
         var body = JsonSerializer.Serialize(new Dictionary<string, object>
         {
@@ -239,9 +264,12 @@ public sealed class TranslationAPI : ObservableObject
             ArticleTranslatePath,
             HttpMethod.Post,
             Encoding.UTF8.GetBytes(body),
-            cancellationToken);
+            cancellationToken,
+            trace);
+        var parseStarted = Stopwatch.GetTimestamp();
         var bodyText = Encoding.UTF8.GetString(response.BodyBytes);
-        return ArticleStreamTranslationParser.Parse(bodyText, response.LogID, request);
+        try { return ArticleStreamTranslationParser.Parse(bodyText, response.LogID, request); }
+        finally { trace?.Log("翻译响应解析结束", parseStarted); }
     }
 
     private sealed record HttpFetchResult(int Status, string? LogID, byte[] BodyBytes);
@@ -250,8 +278,10 @@ public sealed class TranslationAPI : ObservableObject
         string path,
         HttpMethod method,
         byte[]? body,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        SelectionTranslationTrace? trace = null)
     {
+        var requestNumber = trace?.NextHttpRequest();
         var parameters = new Dictionary<string, string>
         {
             ["aid"] = "586864",
@@ -292,7 +322,10 @@ public sealed class TranslationAPI : ObservableObject
         request.Headers.TryAddWithoutValidation("Accept", "*/*");
         request.Headers.TryAddWithoutValidation("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
 
-        var cookieHeader = await cookieStore.BuildCookieHeaderAsync(url);
+        var cookieStarted = Stopwatch.GetTimestamp();
+        string? cookieHeader;
+        try { cookieHeader = await cookieStore.BuildCookieHeaderAsync(url); }
+        finally { trace?.Log($"HTTP 请求 {requestNumber}：准备登录信息结束", cookieStarted); }
         if (!string.IsNullOrEmpty(cookieHeader))
         {
             request.Headers.TryAddWithoutValidation("Cookie", cookieHeader);
@@ -304,26 +337,42 @@ public sealed class TranslationAPI : ObservableObject
 
         HttpResponseMessage response;
         byte[] data;
+        var httpStarted = Stopwatch.GetTimestamp();
+        var httpOutcome = "未完成";
         try
         {
             response = await client.SendAsync(request, HttpCompletionOption.ResponseContentRead, token);
+            httpOutcome = $"状态码 {(int)response.StatusCode}";
             data = await response.Content.ReadAsByteArrayAsync();
         }
         catch (Exception error) when (error is HttpRequestException or IOException)
         {
+            httpOutcome = $"失败 {error.GetType().Name}";
             throw TranslationAPIError.Disconnected();
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
+            httpOutcome = "超时";
             // 到达资源超时，同样按网络异常处理。
             throw TranslationAPIError.Disconnected();
+        }
+        catch (OperationCanceledException)
+        {
+            httpOutcome = "已取消";
+            throw;
+        }
+        finally
+        {
+            trace?.Log($"HTTP 请求 {requestNumber}：发送及完整响应结束（{httpOutcome}）", httpStarted);
         }
 
         using (response)
         {
             if (response.Headers.TryGetValues("Set-Cookie", out var setCookies))
             {
+                var storeStarted = Stopwatch.GetTimestamp();
                 await cookieStore.StoreSetCookiesAsync(setCookies, url.Host);
+                trace?.Log($"HTTP 请求 {requestNumber}：保存登录状态完成", storeStarted);
             }
             var logID = response.Headers.TryGetValues("x-tt-logid", out var logValues)
                 ? logValues.FirstOrDefault()

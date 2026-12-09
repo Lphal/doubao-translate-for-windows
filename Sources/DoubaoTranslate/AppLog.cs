@@ -4,59 +4,58 @@ using System.Text;
 
 namespace DoubaoTranslate;
 
-/// <summary>把关键事件与未处理异常追加到本地日志，方便排查“用着用着失效 / 闪退”这类问题。</summary>
+/// <summary>将运行信息和异常写入有限大小的本地日志。</summary>
 public static class AppLog
 {
-    private static readonly object Gate = new();
+    private static readonly RollingLogFile Log = new RollingLogFile(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DoubaoTranslate", "app.log"));
 
-    private static readonly string LogPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "DoubaoTranslate",
-        "error.log");
+    public static void Info(string message) => Log.Write("INFO", message);
 
-    /// <summary>诊断信息（启动环境、UI 线程卡顿、钩子耗时等），不带异常。</summary>
-    public static void Info(string message)
-    {
-        Write(message);
-    }
+    public static void Error(string context, Exception error) =>
+        Log.Write("ERROR", context + Environment.NewLine + error);
+}
 
-    public static void Error(string context, Exception error)
-    {
-        Write(context + Environment.NewLine + error);
-    }
+/// <summary>当前文件和 3 个历史文件各不超过 512 KiB；截断异常等单条超长内容。</summary>
+internal sealed class RollingLogFile
+{
+    internal const int MaxBytes = 512 * 1024;
+    private const int MaxEntryCharacters = 64 * 1024;
+    private const int BackupCount = 3;
+    private static readonly Encoding Utf8 = new UTF8Encoding(false);
+    private readonly object gate = new();
+    private readonly string path;
 
-    private static void Write(string content)
+    internal RollingLogFile(string path) => this.path = path;
+
+    internal void Write(string level, string content)
     {
         try
         {
-            lock (Gate)
+            if (content.Length > MaxEntryCharacters)
+                content = content.Substring(0, MaxEntryCharacters) + "…（日志内容已截断）";
+            var entry = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] [{level}] {content}{Environment.NewLine}{Environment.NewLine}";
+            var bytes = Utf8.GetBytes(entry);
+            lock (gate)
             {
-                var directory = Path.GetDirectoryName(LogPath);
-                if (!string.IsNullOrEmpty(directory))
+                var directory = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+                if (File.Exists(path) && new FileInfo(path).Length + bytes.Length > MaxBytes)
                 {
-                    Directory.CreateDirectory(directory);
-                }
-                if (File.Exists(LogPath) && new FileInfo(LogPath).Length > 512 * 1024)
-                {
-                    for (var index = 2; index >= 1; index--)
+                    for (var index = BackupCount - 1; index >= 1; index--)
                     {
-                        var previous = $"{LogPath}.{index}";
-                        if (File.Exists(previous))
-                        {
-                            FrameworkCompat.MoveOverwrite(previous, $"{LogPath}.{index + 1}");
-                        }
+                        var previous = $"{path}.{index}";
+                        if (File.Exists(previous)) FrameworkCompat.MoveOverwrite(previous, $"{path}.{index + 1}");
                     }
-                    FrameworkCompat.MoveOverwrite(LogPath, $"{LogPath}.1");
+                    FrameworkCompat.MoveOverwrite(path, $"{path}.1");
                 }
-                File.AppendAllText(
-                    LogPath,
-                    $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {content}{Environment.NewLine}{Environment.NewLine}",
-                    Encoding.UTF8);
+                using var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
+                stream.Write(bytes, 0, bytes.Length);
             }
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
-            // 写日志失败不能再抛出去。
+            // 日志写入失败不能影响翻译。
         }
     }
 }

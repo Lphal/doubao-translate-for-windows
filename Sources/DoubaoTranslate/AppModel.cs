@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -62,6 +63,7 @@ public sealed class AppModel : ObservableObject
     private int mainOutputMaxLines;
     private GlobalShortcutOption shortcutOption;
     private bool selectionTranslationEnabled;
+    private bool richTextEnabled;
     private IReadOnlyList<BlacklistedApp> selectionBlacklist = [];
     private AppSheet activeSheet;
 
@@ -83,6 +85,7 @@ public sealed class AppModel : ObservableObject
         mainOutputMaxLines = settings.MainOutputMaxLines;
         shortcutOption = settings.Shortcut;
         selectionTranslationEnabled = settings.SelectionTranslationEnabled;
+        richTextEnabled = settings.RichTextEnabled;
         selectionBlacklist = settings.SelectionBlacklist;
     }
 
@@ -442,6 +445,13 @@ public sealed class AppModel : ObservableObject
         }
     }
 
+    public bool RichTextEnabled => richTextEnabled;
+
+    public void SetRichTextEnabled(bool enabled)
+    {
+        if (SetProperty(ref richTextEnabled, enabled)) Settings.RichTextEnabled = enabled;
+    }
+
     public void AddBlacklistedApp(string processName, string name)
     {
         var identifier = NormalizeProcessName(processName);
@@ -515,7 +525,7 @@ public sealed class AppModel : ObservableObject
         {
             UpdateOutputState(lastOrigin, state => state.IsTranslating = false);
         }
-        var request = new TranslationRequest(text, SourceLanguageCode, TargetLanguageCode, Service, formattedText);
+        var request = new TranslationRequest(text, SourceLanguageCode, TargetLanguageCode, Service, RichTextEnabled ? formattedText : null);
         UpdateOutputState(TranslationOrigin.Selection, state =>
         {
             state.Result = null;
@@ -527,9 +537,12 @@ public sealed class AppModel : ObservableObject
     }
 
     public void TranslateSelection(string text, string? formattedText = null)
+        => TranslateSelection(text, formattedText, null);
+
+    internal void TranslateSelection(string text, string? formattedText, SelectionTranslationTrace? trace)
     {
         autoTranslateCts?.Cancel();
-        Translate(text, TranslationOrigin.Selection, formattedText);
+        Translate(text, TranslationOrigin.Selection, formattedText, trace: trace);
     }
 
     public void Retranslate(TranslationOrigin origin)
@@ -708,18 +721,20 @@ public sealed class AppModel : ObservableObject
         string text,
         TranslationOrigin origin,
         string? formattedText,
-        bool showsLoginPrompt = true)
+        bool showsLoginPrompt = true,
+        SelectionTranslationTrace? trace = null)
     {
         UpdateOutputState(origin, state => state.ErrorMessage = null);
         ResolveTargetLanguage(text);
 
-        var request = new TranslationRequest(text, SourceLanguageCode, TargetLanguageCode, Service, formattedText);
+        var request = new TranslationRequest(text, SourceLanguageCode, TargetLanguageCode, Service, RichTextEnabled ? formattedText : null);
         try
         {
             request.Validate();
         }
         catch (TranslationValidationException error)
         {
+            trace?.Log("请求校验失败");
             UpdateOutputState(origin, state =>
             {
                 state.ErrorMessage = error.Message;
@@ -744,12 +759,14 @@ public sealed class AppModel : ObservableObject
             lastRequest = request;
             var waitingCts = new CancellationTokenSource();
             translationCts = waitingCts;
-            _ = TranslateAfterBootstrapAsync(text, origin, formattedText, showsLoginPrompt, waitingCts);
+            trace?.Log("开始等待登录检查");
+            _ = TranslateAfterBootstrapAsync(text, origin, formattedText, showsLoginPrompt, waitingCts, trace);
             return;
         }
 
         if (!AuthState.IsSignedIn)
         {
+            trace?.Log("未登录，翻译未开始");
             if (showsLoginPrompt)
             {
                 ActiveSheet = AppSheet.Login;
@@ -780,7 +797,7 @@ public sealed class AppModel : ObservableObject
 
         var requestCts = new CancellationTokenSource();
         translationCts = requestCts;
-        _ = TranslateAsync(request, origin, requestCts);
+        _ = TranslateAsync(request, origin, requestCts, trace);
     }
 
     private async Task TranslateAfterBootstrapAsync(
@@ -788,8 +805,10 @@ public sealed class AppModel : ObservableObject
         TranslationOrigin origin,
         string? formattedText,
         bool showsLoginPrompt,
-        CancellationTokenSource cts)
+        CancellationTokenSource cts,
+        SelectionTranslationTrace? trace)
     {
+        var started = Stopwatch.GetTimestamp();
         try
         {
             await WaitForBootstrapAsync();
@@ -801,37 +820,48 @@ public sealed class AppModel : ObservableObject
 
         if (cts.IsCancellationRequested)
         {
+            trace?.Log("等待登录检查时已取消", started);
             return;
         }
-        Translate(text, origin, formattedText, showsLoginPrompt);
+        trace?.Log("登录检查结束", started);
+        Translate(text, origin, formattedText, showsLoginPrompt, trace);
     }
 
     private async Task TranslateAsync(
         TranslationRequest request,
         TranslationOrigin origin,
-        CancellationTokenSource cts)
+        CancellationTokenSource cts,
+        SelectionTranslationTrace? trace)
     {
+        var started = Stopwatch.GetTimestamp();
+        trace?.Log($"开始请求翻译服务（{request.Service}）");
         try
         {
-            var translated = await TranslateWithTimeoutAsync(request, cts.Token);
+            var translated = await TranslateWithTimeoutAsync(request, cts.Token, trace);
             cts.Token.ThrowIfCancellationRequested();
+            trace?.Log("翻译服务返回结果", started);
+            var updateStarted = Stopwatch.GetTimestamp();
             UpdateOutputState(origin, state =>
             {
                 state.Result = translated;
                 state.IsTranslating = false;
                 state.ErrorMessage = null;
             });
+            trace?.Log("结果已更新，等待界面绘制", updateStarted);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
+            trace?.Log("翻译请求已取消", started);
             // 已被新的翻译请求取代，状态由新任务管理。
         }
         catch (TranslationApiException error)
         {
             if (cts.IsCancellationRequested)
             {
+                trace?.Log("翻译请求已取消", started);
                 return;
             }
+            trace?.Log($"翻译请求失败（{error.Kind}）", started);
             if (error.Kind is TranslationAPIErrorKind.Server or TranslationAPIErrorKind.Http)
             {
                 // 服务端拒绝时记录错误码与消息，便于排查接口变更。
@@ -856,8 +886,10 @@ public sealed class AppModel : ObservableObject
         {
             if (cts.IsCancellationRequested)
             {
+                trace?.Log("翻译请求已取消", started);
                 return;
             }
+            trace?.Log($"翻译请求失败（{error.GetType().Name}）", started);
             UpdateOutputState(origin, state =>
             {
                 state.ErrorMessage = error.Message;
@@ -866,13 +898,13 @@ public sealed class AppModel : ObservableObject
         }
     }
 
-    private async Task<TranslationResult> TranslateWithTimeoutAsync(TranslationRequest request, CancellationToken cancellationToken)
+    private async Task<TranslationResult> TranslateWithTimeoutAsync(TranslationRequest request, CancellationToken cancellationToken, SelectionTranslationTrace? trace)
     {
         using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutSource.CancelAfter(TranslationTimeout);
         try
         {
-            return await Api.TranslateAsync(request, timeoutSource.Token);
+            return await Api.TranslateAsync(request, timeoutSource.Token, trace);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

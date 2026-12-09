@@ -5,6 +5,7 @@ macOS 版 [豆包翻译](../doubao-translate-for-mac) 的 Windows 原生移植�
 ## 功能
 
 - 跨应用划词：选中文字后显示“翻译”气泡，点击后复用豆包账号翻译。
+- 翻译默认使用纯文本；可在设置中启用“保留富文本格式”，尽量保留标题、链接等结构。
 - 输入翻译：在主窗口输入或粘贴文字，停止输入后自动翻译，或按 `Ctrl+Enter`。
 - 中文默认译英文，其他文字默认译中文，之后记住上次目标语言；目标语言与源语言相同时自动切换方向。
 - 支持豆包、火山、微软三家翻译服务。
@@ -77,6 +78,8 @@ dotnet run --project Sources\DoubaoTranslate
 ```
 
 划词读取依赖目标应用的 UI Automation 支持。浏览器、Electron 应用、Word / WPS 在 UI Automation 拿不到选区时会用 `Ctrl+C` 兜底读取（仅限拖选或双击手势，读取后恢复剪贴板）。以管理员身份运行的程序中的内容无法读取。
+
+运行与错误日志位于 `%LOCALAPPDATA%\DoubaoTranslate\app.log`；当前文件和最多 3 个历史文件各不超过 512 KiB。旧版 `error.log` 不会自动删除。
 
 ## 技术文档
 

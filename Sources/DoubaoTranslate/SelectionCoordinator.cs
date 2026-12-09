@@ -78,7 +78,12 @@ public sealed class SelectionCoordinator : IDisposable
             return;
         }
         model = targetModel;
-        panels.OnTranslateRequested += capture => Translate(capture, showResultImmediately: true);
+        panels.OnTranslateRequested += capture =>
+        {
+            var trace = new SelectionTranslationTrace();
+            trace.Log("点击悬浮图标");
+            Translate(capture, showResultImmediately: true, trace);
+        };
 
         hook.Message += OnHookMessage;
         model.PropertyChanged += OnModelPropertyChanged;
@@ -147,7 +152,8 @@ public sealed class SelectionCoordinator : IDisposable
         var capture = await SelectionReader.CaptureWithFallbackAsync(
             preferredAnchor: null,
             allowCopyFallback: true,
-            cancellationToken);
+            cancellationToken,
+            includeFormatting: model?.RichTextEnabled == true);
         if (!cancellationToken.IsCancellationRequested && capture is not null)
         {
             Translate(capture.Value, showResultImmediately: true);
@@ -161,7 +167,7 @@ public sealed class SelectionCoordinator : IDisposable
 
     private async Task TranslateClipboardAsync()
     {
-        var capture = await SelectionReader.ClipboardCaptureAsync();
+        var capture = await SelectionReader.ClipboardCaptureAsync(model?.RichTextEnabled == true);
         if (capture is not null)
         {
             Translate(capture.Value, showResultImmediately: true);
@@ -324,7 +330,7 @@ public sealed class SelectionCoordinator : IDisposable
         SelectionCapture? capture;
         try
         {
-            capture = await SelectionReader.CaptureWithFallbackAsync(mouseLocation, allowCopyFallback: true, cts.Token);
+            capture = await SelectionReader.CaptureWithFallbackAsync(mouseLocation, allowCopyFallback: true, cts.Token, includeFormatting: model?.RichTextEnabled == true);
         }
         catch (OperationCanceledException)
         {
@@ -359,7 +365,7 @@ public sealed class SelectionCoordinator : IDisposable
         panels.HideResult();
     }
 
-    private void Translate(SelectionCapture capture, bool showResultImmediately)
+    private void Translate(SelectionCapture capture, bool showResultImmediately, SelectionTranslationTrace? trace = null)
     {
         if (model is null)
         {
@@ -375,12 +381,14 @@ public sealed class SelectionCoordinator : IDisposable
             authWaitCts?.Cancel();
             var cts = new CancellationTokenSource();
             authWaitCts = cts;
-            _ = GuardedAsync(() => TranslateAfterAuthCheckAsync(capture, showResultImmediately, cts), "等待登录检查后翻译");
+            trace?.Log("开始等待登录检查");
+            _ = GuardedAsync(() => TranslateAfterAuthCheckAsync(capture, showResultImmediately, cts, trace), "等待登录检查后翻译");
             return;
         }
 
         if (!model.AuthState.IsSignedIn)
         {
+            trace?.Log("未登录，翻译未开始");
             RuntimeCoordinator.Shared.OpenMainWindow();
             model.ShowLogin();
             return;
@@ -390,18 +398,22 @@ public sealed class SelectionCoordinator : IDisposable
         // 避免这段准备时间被误认为快捷键没有响应。
         if (showResultImmediately)
         {
+            var windowStarted = Stopwatch.GetTimestamp();
             model.PrepareSelectionTranslation(capture.Text, capture.FormattedText);
             panels.ShowResult(capture.Anchor);
+            trace?.Log("结果窗口已准备加载状态，等待界面绘制", windowStarted);
         }
 
-        _ = GuardedAsync(() => TranslateWithFormattingAsync(capture, version), "翻译划词内容");
+        _ = GuardedAsync(() => TranslateWithFormattingAsync(capture, version, trace), "翻译划词内容");
     }
 
     private async Task TranslateAfterAuthCheckAsync(
         SelectionCapture capture,
         bool showResultImmediately,
-        CancellationTokenSource cts)
+        CancellationTokenSource cts,
+        SelectionTranslationTrace? trace)
     {
+        var started = Stopwatch.GetTimestamp();
         try
         {
             await model!.WaitForBootstrapAsync();
@@ -413,35 +425,50 @@ public sealed class SelectionCoordinator : IDisposable
 
         if (cts.IsCancellationRequested)
         {
+            trace?.Log("等待登录检查时已取消", started);
             return;
         }
+        trace?.Log("登录检查结束", started);
         if (model!.AuthState.IsSignedIn)
         {
-            Translate(capture, showResultImmediately);
+            Translate(capture, showResultImmediately, trace);
         }
         else
         {
+            trace?.Log("未登录，翻译未开始");
             RuntimeCoordinator.Shared.OpenMainWindow();
             model.ShowLogin();
         }
     }
 
-    private async Task TranslateWithFormattingAsync(SelectionCapture capture, int version)
+    private async Task TranslateWithFormattingAsync(SelectionCapture capture, int version, SelectionTranslationTrace? trace)
     {
         // 富文本只是锦上添花：补全失败也必须用已读到的原文继续翻译，
         // 否则结果面板会一直停在空白状态（异常在 fire-and-forget 任务里会被静默丢弃）。
         var enriched = capture;
+        var started = Stopwatch.GetTimestamp();
         try
         {
-            enriched = await SelectionReader.EnrichFormattingAsync(capture, CancellationToken.None);
+            if (model?.RichTextEnabled == true)
+                enriched = await SelectionReader.EnrichFormattingAsync(capture, CancellationToken.None, trace);
+            else
+            {
+                enriched = capture with { FormattedText = null };
+                trace?.Log("富文本已关闭，使用纯文本");
+            }
         }
         catch (Exception error)
         {
             AppLog.Error("补全划词富文本失败", error);
         }
+        trace?.Log("富文本准备完成", started);
         if (version == selectionTranslationVersion)
         {
-            model?.TranslateSelection(enriched.Text, enriched.FormattedText);
+            model?.TranslateSelection(enriched.Text, enriched.FormattedText, trace);
+        }
+        else
+        {
+            trace?.Log("已被新的划词翻译取代");
         }
     }
 
