@@ -104,9 +104,11 @@ public sealed class SelectionCoordinator : IDisposable
         }
         if (model.SelectionTranslationEnabled)
         {
+            SelectionAutomationWorker.StartWarmup();
             hook.Install();
             return;
         }
+        SelectionAutomationWorker.StopWarmup();
         hook.Dispose();
         panels.HideBubble();
     }
@@ -123,6 +125,7 @@ public sealed class SelectionCoordinator : IDisposable
     {
         pendingCaptureCts?.Cancel();
         pendingCaptureCts = null;
+        SelectionAutomationWorker.StopWarmup();
         selectionTranslationVersion++;
         authWaitCts?.Cancel();
         authWaitCts = null;

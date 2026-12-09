@@ -17,17 +17,31 @@ namespace DoubaoTranslate;
 internal static class SelectionAutomationWorker
 {
     private const string WorkerArgument = "--selection-uia-worker";
+    private const string WarmWorkerArgument = "--selection-uia-worker-warm";
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(3);
     private static readonly SemaphoreSlim Gate = new(1, 1);
+    private static readonly object WarmupLock = new();
+    private static Task<Process?>? warmWorker;
+    private static bool warmupEnabled;
 
-    private sealed record WorkerCapture(string Text, int Left, int Top, int Right, int Bottom);
+    private sealed record WorkerCapture(string Text, int Left, int Top, int Right, int Bottom, long AutomationMilliseconds = 0);
 
-    internal static bool IsWorkerRequest(string[] args) => args.Length > 0 && args[0] == WorkerArgument;
+    internal static bool IsWorkerRequest(string[] args) =>
+        args.Length > 0 && (args[0] == WorkerArgument || args[0] == WarmWorkerArgument);
 
     internal static int Run(string[] args)
     {
         try
         {
+            if (args.Length == 1 && args[0] == WarmWorkerArgument)
+            {
+                var request = Console.ReadLine();
+                if (request is null)
+                {
+                    return 0;
+                }
+                return Run((WorkerArgument + " " + request).Split(' '));
+            }
             if (args.Length != 6 ||
                 !long.TryParse(args[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var window) ||
                 !uint.TryParse(args[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var processId) ||
@@ -41,9 +55,11 @@ internal static class SelectionAutomationWorker
 
             var app = new SelectionReader.ForegroundApp(new IntPtr(window), processId, string.Empty);
             NativePoint? anchor = hasAnchor == 1 ? new NativePoint(x, y) : null;
+            var started = Stopwatch.GetTimestamp();
             var capture = Task.Run(() => SelectionReader.CaptureUsingAutomation(app, anchor)).GetAwaiter().GetResult();
             var response = capture is { } selection
-                ? new WorkerCapture(selection.Text, selection.Anchor.Left, selection.Anchor.Top, selection.Anchor.Right, selection.Anchor.Bottom)
+                ? new WorkerCapture(selection.Text, selection.Anchor.Left, selection.Anchor.Top, selection.Anchor.Right, selection.Anchor.Bottom,
+                    (long)FrameworkCompat.GetElapsedTime(started).TotalMilliseconds)
                 : null;
             using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
             output.Write(JsonSerializer.Serialize(response));
@@ -57,6 +73,62 @@ internal static class SelectionAutomationWorker
 
     internal readonly record struct Result(SelectionCapture? Capture, bool Failed);
 
+    internal static void StartWarmup()
+    {
+        lock (WarmupLock)
+        {
+            warmupEnabled = true;
+            warmWorker ??= Task.Run(StartWorker);
+        }
+    }
+
+    internal static void StopWarmup()
+    {
+        Task<Process?>? worker;
+        lock (WarmupLock)
+        {
+            warmupEnabled = false;
+            worker = warmWorker;
+            warmWorker = null;
+        }
+        if (worker is not null)
+        {
+            _ = worker.ContinueWith(task =>
+            {
+                if (task.Status == TaskStatus.RanToCompletion && task.Result is { } process)
+                {
+                    try { process.StandardInput.Close(); }
+                    catch (Exception error) when (error is IOException or InvalidOperationException) { }
+                    process.Dispose();
+                }
+            }, TaskScheduler.Default);
+        }
+    }
+
+    private static Process? StartWorker()
+    {
+        try
+        {
+            var executable = Process.GetCurrentProcess().MainModule?.FileName;
+            if (string.IsNullOrEmpty(executable)) return null;
+            var start = new ProcessStartInfo(executable)
+            {
+                Arguments = WarmWorkerArgument,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                StandardOutputEncoding = Encoding.UTF8,
+            };
+            return Process.Start(start);
+        }
+        catch (Exception error) when (error is Win32Exception or InvalidOperationException or IOException)
+        {
+            AppLog.Error("UI Automation 辅助进程启动失败", error);
+            return null;
+        }
+    }
+
     internal static async Task<Result> CaptureAsync(
         SelectionReader.ForegroundApp app,
         NativePoint? anchor,
@@ -65,22 +137,19 @@ internal static class SelectionAutomationWorker
         await Gate.WaitAsync(cancellationToken);
         try
         {
-            var executable = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName;
-            if (string.IsNullOrEmpty(executable))
+            Task<Process?> workerTask;
+            lock (WarmupLock)
             {
-                AppLog.Info("UI Automation 辅助进程启动失败：无法确定程序路径。");
+                workerTask = warmWorker ?? Task.Run(StartWorker);
+                warmWorker = warmupEnabled ? Task.Run(StartWorker) : null;
+            }
+            var processInstance = await workerTask;
+            if (processInstance is null)
+            {
                 return new Result(null, true);
             }
-            var start = new ProcessStartInfo(executable)
+            var request = string.Join(" ", new[]
             {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                StandardOutputEncoding = Encoding.UTF8,
-            };
-            start.Arguments = string.Join(" ", new[]
-            {
-                WorkerArgument,
                 app.Window.ToInt64().ToString(CultureInfo.InvariantCulture),
                 app.ProcessId.ToString(CultureInfo.InvariantCulture),
                 anchor.HasValue ? "1" : "0",
@@ -88,19 +157,15 @@ internal static class SelectionAutomationWorker
                 (anchor?.Y ?? 0).ToString(CultureInfo.InvariantCulture)
             });
 
-            using var process = new Process { StartInfo = start };
-            var started = false;
+            using var process = processInstance;
             try
             {
-                if (!process.Start())
-                {
-                    AppLog.Info("UI Automation 辅助进程启动失败。");
-                    return new Result(null, true);
-                }
-                started = true;
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 timeout.CancelAfter(Timeout);
                 var outputTask = process.StandardOutput.ReadToEndAsync();
+                cancellationToken.ThrowIfCancellationRequested();
+                await process.StandardInput.WriteLineAsync(request);
+                process.StandardInput.Close();
                 await Task.Run(() => { while (!process.WaitForExit(100)) timeout.Token.ThrowIfCancellationRequested(); }, timeout.Token);
                 var output = await outputTask;
                 cancellationToken.ThrowIfCancellationRequested();
@@ -110,6 +175,10 @@ internal static class SelectionAutomationWorker
                     return new Result(null, true);
                 }
                 var capture = JsonSerializer.Deserialize<WorkerCapture>(output);
+                if (capture is { AutomationMilliseconds: >= 500 })
+                {
+                    AppLog.Info($"UI Automation 实际查询耗时 {capture.AutomationMilliseconds} ms，进程 {app.ProcessName}。");
+                }
                 if (capture is { } result &&
                     (string.IsNullOrWhiteSpace(result.Text) || TextMetrics.Count(result.Text) > 10_000))
                 {
@@ -132,7 +201,7 @@ internal static class SelectionAutomationWorker
             {
                 try
                 {
-                    if (started && !process.HasExited)
+                    if (!process.HasExited)
                     {
                         process.Kill();
                         await Task.Run(() => process.WaitForExit(1000));

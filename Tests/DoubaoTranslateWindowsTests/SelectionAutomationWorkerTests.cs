@@ -53,4 +53,35 @@ public sealed class SelectionAutomationWorkerTests
             }
         }
     }
+
+    [Fact]
+    public async Task PrewarmedWorkerWaitsForRequestAndRejectsStaleWindow()
+    {
+        var executable = Path.ChangeExtension(typeof(App).Assembly.Location, ".exe");
+        var start = new ProcessStartInfo(executable)
+        {
+            Arguments = "--selection-uia-worker-warm",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+        };
+        using var process = Process.Start(start)!;
+        try
+        {
+            var output = process.StandardOutput.ReadToEndAsync();
+            await process.StandardInput.WriteLineAsync("1 1 0 0 0");
+            process.StandardInput.Close();
+            Assert.True(await Task.Run(() => process.WaitForExit(15000)), "Worker timed out");
+            var error = await process.StandardError.ReadToEndAsync();
+            Assert.True(process.ExitCode == 0, $"Worker exit {process.ExitCode}: {error}");
+            Assert.Equal("null", await output);
+        }
+        finally
+        {
+            if (!process.HasExited) process.Kill();
+        }
+    }
 }
