@@ -80,7 +80,7 @@ public static class MarkdownTextRenderer
 
     public static RenderedDocument? Render(string? markdown, double fontSize)
     {
-        if (string.IsNullOrEmpty(markdown))
+        if (markdown is null || markdown.Length == 0)
         {
             return null;
         }

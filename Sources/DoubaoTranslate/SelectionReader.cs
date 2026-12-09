@@ -154,7 +154,7 @@ public static class SelectionReader
     public static async Task<SelectionCapture?> ClipboardCaptureAsync()
     {
         var content = await ReadClipboardAsync();
-        if (string.IsNullOrEmpty(content.Text))
+        if (content.Text is null || content.Text.Length == 0)
         {
             return null;
         }
@@ -395,7 +395,7 @@ public static class SelectionReader
                 RestoreClipboardSnapshot(snapshot);
             }
 
-            if (string.IsNullOrEmpty(content.Text))
+            if (content.Text is null || content.Text.Length == 0)
             {
                 return null;
             }

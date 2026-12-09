@@ -15,7 +15,7 @@ public static class AppIcons
     {
         var info = new NativeMethods.SHFILEINFOW();
         var flags = NativeMethods.SHGFI_ICON | NativeMethods.SHGFI_SMALLICON;
-        if (string.IsNullOrEmpty(path))
+        if (path is null || path.Length == 0)
         {
             path = "app.exe";
             flags |= NativeMethods.SHGFI_USEFILEATTRIBUTES;

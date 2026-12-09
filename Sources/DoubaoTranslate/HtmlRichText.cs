@@ -37,7 +37,7 @@ internal static class HtmlRichText
 
     public static FlowDocument? Parse(string? html)
     {
-        if (string.IsNullOrEmpty(html))
+        if (html is null || html.Length == 0)
         {
             return null;
         }
@@ -694,7 +694,7 @@ internal static class HtmlRichText
                 "small" => current with { FontSize = 13 },
                 _ => current,
             };
-            if (string.IsNullOrEmpty(styleAttribute))
+            if (styleAttribute is null || styleAttribute.Length == 0)
             {
                 return next;
             }

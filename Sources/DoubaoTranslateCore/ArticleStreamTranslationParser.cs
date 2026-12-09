@@ -60,17 +60,17 @@ public static class ArticleStreamTranslationParser
             }
             foreach (var item in items)
             {
-                if (string.IsNullOrEmpty(item.Text))
+                if (item.Text is not { Length: > 0 } fragment)
                 {
                     continue;
                 }
                 if (item.Index is int index)
                 {
-                    translatedItems[index] = item.Text;
+                    translatedItems[index] = fragment;
                 }
                 else
                 {
-                    unindexedFragments.Add(item.Text);
+                    unindexedFragments.Add(fragment);
                 }
             }
         }

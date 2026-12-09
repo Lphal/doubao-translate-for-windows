@@ -135,7 +135,7 @@ public sealed class AppSettings
         get
         {
             var json = store.GetString(Key.SelectionBlacklist);
-            if (string.IsNullOrEmpty(json))
+            if (json is null || json.Length == 0)
             {
                 return [];
             }
