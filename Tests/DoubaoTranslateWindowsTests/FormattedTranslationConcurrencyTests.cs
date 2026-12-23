@@ -16,6 +16,23 @@ namespace DoubaoTranslateWindowsTests;
 public sealed class FormattedTranslationConcurrencyTests
 {
     [Fact]
+    public async Task SimpleModeSendsFormattedTextInOneRequest()
+    {
+        const string markdown = "# title\n\nbefore [link](https://example.com) after";
+        var handler = new FakeHandler();
+        var result = await RunOnSta(async () =>
+        {
+            using var cookies = new WebView2CookieStore("", "");
+            var api = new TranslationAPI(new AppSettings(SettingsStore.CreateInMemoryStore()), cookies);
+            typeof(TranslationAPI).GetField("client", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(api, new HttpClient(handler));
+            return await api.TranslateAsync(new TranslationRequest("title before link after", null, "zh", TranslationService.Doubao, markdown, RichTextMode.Simple));
+        });
+        Assert.Equal(1, handler.Count);
+        Assert.Equal("T:" + markdown, result.TranslatedText);
+        Assert.True(result.IsFormatted);
+    }
+
+    [Fact]
     public async Task FragmentsRunConcurrentlyWithLimitAndPreserveLinksAndOrder()
     {
         var handler = new FakeHandler();

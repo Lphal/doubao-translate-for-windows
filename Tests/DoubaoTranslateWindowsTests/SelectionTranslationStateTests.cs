@@ -34,8 +34,9 @@ public sealed class SelectionTranslationStateTests
         var request = state.GetType().GetField("Request", BindingFlags.Instance | BindingFlags.Public)!;
         model.PrepareSelectionTranslation("source", "# source");
         Assert.Null(((TranslationRequest)request.GetValue(state)!).FormattedText);
-        model.SetRichTextEnabled(true);
+        model.SetRichTextMode(RichTextMode.Simple);
         model.PrepareSelectionTranslation("source", "# source");
         Assert.Equal("# source", ((TranslationRequest)request.GetValue(state)!).FormattedText);
+        Assert.Equal(RichTextMode.Simple, ((TranslationRequest)request.GetValue(state)!).RichTextMode);
     }
 }

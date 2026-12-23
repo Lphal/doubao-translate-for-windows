@@ -5,6 +5,8 @@ using System.Text.Json;
 
 namespace DoubaoTranslateCore;
 
+public enum RichTextMode { None, Simple, Enhanced }
+
 public enum GlobalShortcutOption
 {
     OptionD,
@@ -76,6 +78,7 @@ public sealed class AppSettings
         public const string OnboardingCompleted = "onboardingCompleted";
         public const string SelectionTranslationEnabled = "selectionTranslationEnabled";
         public const string RichTextEnabled = "richTextEnabled";
+        public const string RichTextMode = "richTextMode";
         public const string SelectionBlacklist = "selectionBlacklist";
         public const string SelectionResultMaxLines = "selectionResultMaxLines";
         public const string MainInputMaxLines = "mainInputMaxLines";
@@ -130,11 +133,23 @@ public sealed class AppSettings
         set => store.SetBool(Key.SelectionTranslationEnabled, value);
     }
 
-    /// <summary>翻译时保留标题、链接等格式，默认关闭。</summary>
-    public bool RichTextEnabled
+    /// <summary>旧版开启时沿用增强保留；新安装默认不保留。</summary>
+    public RichTextMode RichTextMode
     {
-        get => store.GetBool(Key.RichTextEnabled) ?? false;
-        set => store.SetBool(Key.RichTextEnabled, value);
+        get => store.GetString(Key.RichTextMode) switch
+        {
+            "none" => RichTextMode.None,
+            "simple" => RichTextMode.Simple,
+            "enhanced" => RichTextMode.Enhanced,
+            null => store.GetBool(Key.RichTextEnabled) == true ? RichTextMode.Enhanced : RichTextMode.None,
+            _ => RichTextMode.None,
+        };
+        set => store.SetString(Key.RichTextMode, value switch
+        {
+            RichTextMode.Simple => "simple",
+            RichTextMode.Enhanced => "enhanced",
+            _ => "none",
+        });
     }
 
     /// <summary>划词黑名单：这些应用里选中文字不自动弹出翻译。</summary>

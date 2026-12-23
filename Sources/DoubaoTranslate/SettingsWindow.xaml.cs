@@ -28,6 +28,9 @@ public partial class SettingsWindow : Window
         {
             shortcutBox.Items.Add(new ComboBoxItem { Content = option.DisplayName(), Tag = option });
         }
+        richTextBox.Items.Add(new ComboBoxItem { Content = "不保留", Tag = RichTextMode.None });
+        richTextBox.Items.Add(new ComboBoxItem { Content = "简单保留", Tag = RichTextMode.Simple });
+        richTextBox.Items.Add(new ComboBoxItem { Content = "增强保留", Tag = RichTextMode.Enhanced });
 
         model.PropertyChanged += OnModelPropertyChanged;
         RefreshAll();
@@ -42,9 +45,9 @@ public partial class SettingsWindow : Window
                 selectionToggle.IsChecked = model.SelectionTranslationEnabled;
                 syncing = false;
                 break;
-            case nameof(AppModel.RichTextEnabled):
+            case nameof(AppModel.RichTextMode):
                 syncing = true;
-                richTextToggle.IsChecked = model.RichTextEnabled;
+                SelectRichTextMode(model.RichTextMode);
                 syncing = false;
                 break;
             case nameof(AppModel.ShortcutOption):
@@ -74,7 +77,7 @@ public partial class SettingsWindow : Window
     {
         syncing = true;
         selectionToggle.IsChecked = model.SelectionTranslationEnabled;
-        richTextToggle.IsChecked = model.RichTextEnabled;
+        SelectRichTextMode(model.RichTextMode);
         SelectShortcut(model.ShortcutOption);
         syncing = false;
         RefreshLineLabels();
@@ -94,6 +97,11 @@ public partial class SettingsWindow : Window
                 return;
             }
         }
+    }
+
+    private void SelectRichTextMode(RichTextMode mode)
+    {
+        richTextBox.SelectedItem = richTextBox.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag is RichTextMode value && value == mode);
     }
 
     private void RefreshLineLabels()
@@ -211,9 +219,9 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void OnRichTextToggleChanged(object sender, RoutedEventArgs e)
+    private void OnRichTextModeChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!syncing) model.SetRichTextEnabled(richTextToggle.IsChecked == true);
+        if (!syncing && richTextBox.SelectedItem is ComboBoxItem { Tag: RichTextMode mode }) model.SetRichTextMode(mode);
     }
 
     private void OnShortcutChanged(object sender, SelectionChangedEventArgs e)

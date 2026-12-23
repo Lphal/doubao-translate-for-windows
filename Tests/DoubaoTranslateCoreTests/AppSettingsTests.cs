@@ -32,11 +32,14 @@ public sealed class AppSettingsTests
     {
         var store = MakeStore();
         var settings = new AppSettings(store);
-        Assert.False(settings.RichTextEnabled);
-        settings.RichTextEnabled = true;
-        Assert.True(new AppSettings(store).RichTextEnabled);
-        settings.RichTextEnabled = false;
-        Assert.False(new AppSettings(store).RichTextEnabled);
+        Assert.Equal(RichTextMode.None, settings.RichTextMode);
+        store.SetBool("richTextEnabled", true);
+        Assert.Equal(RichTextMode.Enhanced, settings.RichTextMode);
+        foreach (var mode in new[] { RichTextMode.None, RichTextMode.Simple, RichTextMode.Enhanced })
+        {
+            settings.RichTextMode = mode;
+            Assert.Equal(mode, new AppSettings(store).RichTextMode);
+        }
     }
 
     [Fact]

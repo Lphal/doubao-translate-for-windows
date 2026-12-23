@@ -84,7 +84,8 @@ public sealed record TranslationRequest(
     string? SourceLanguageCode,
     string TargetLanguageCode,
     TranslationService Service,
-    string? FormattedText = null)
+    string? FormattedText = null,
+    RichTextMode RichTextMode = RichTextMode.Enhanced)
 {
     public const int MaximumTextLength = 10_000;
 

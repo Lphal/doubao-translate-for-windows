@@ -63,7 +63,7 @@ public sealed class AppModel : ObservableObject
     private int mainOutputMaxLines;
     private GlobalShortcutOption shortcutOption;
     private bool selectionTranslationEnabled;
-    private bool richTextEnabled;
+    private RichTextMode richTextMode;
     private IReadOnlyList<BlacklistedApp> selectionBlacklist = [];
     private AppSheet activeSheet;
 
@@ -85,7 +85,7 @@ public sealed class AppModel : ObservableObject
         mainOutputMaxLines = settings.MainOutputMaxLines;
         shortcutOption = settings.Shortcut;
         selectionTranslationEnabled = settings.SelectionTranslationEnabled;
-        richTextEnabled = settings.RichTextEnabled;
+        richTextMode = settings.RichTextMode;
         selectionBlacklist = settings.SelectionBlacklist;
     }
 
@@ -445,11 +445,17 @@ public sealed class AppModel : ObservableObject
         }
     }
 
-    public bool RichTextEnabled => richTextEnabled;
+    public RichTextMode RichTextMode => richTextMode;
 
-    public void SetRichTextEnabled(bool enabled)
+    public bool RichTextEnabled => richTextMode != RichTextMode.None;
+
+    public void SetRichTextMode(RichTextMode mode)
     {
-        if (SetProperty(ref richTextEnabled, enabled)) Settings.RichTextEnabled = enabled;
+        if (SetProperty(ref richTextMode, mode, nameof(RichTextMode)))
+        {
+            Settings.RichTextMode = mode;
+            OnPropertyChanged(nameof(RichTextEnabled));
+        }
     }
 
     public void AddBlacklistedApp(string processName, string name)
@@ -525,7 +531,7 @@ public sealed class AppModel : ObservableObject
         {
             UpdateOutputState(lastOrigin, state => state.IsTranslating = false);
         }
-        var request = new TranslationRequest(text, SourceLanguageCode, TargetLanguageCode, Service, RichTextEnabled ? formattedText : null);
+        var request = new TranslationRequest(text, SourceLanguageCode, TargetLanguageCode, Service, RichTextEnabled ? formattedText : null, RichTextMode);
         UpdateOutputState(TranslationOrigin.Selection, state =>
         {
             state.Result = null;
@@ -727,7 +733,7 @@ public sealed class AppModel : ObservableObject
         UpdateOutputState(origin, state => state.ErrorMessage = null);
         ResolveTargetLanguage(text);
 
-        var request = new TranslationRequest(text, SourceLanguageCode, TargetLanguageCode, Service, RichTextEnabled ? formattedText : null);
+        var request = new TranslationRequest(text, SourceLanguageCode, TargetLanguageCode, Service, RichTextEnabled ? formattedText : null, RichTextMode);
         try
         {
             request.Validate();

@@ -135,7 +135,8 @@ public sealed class TranslationAPI : ObservableObject
 
         try
         {
-            if (request.NormalizedFormattedText is { } formatted &&
+            if (request.RichTextMode == RichTextMode.Enhanced &&
+                request.NormalizedFormattedText is { } formatted &&
                 (Regex.IsMatch(formatted, @"(?m)^#{1,6} ") ||
                  Regex.IsMatch(formatted, @"\[[^\]]+\]\((?:\\.|[^)])+\)")))
             {
