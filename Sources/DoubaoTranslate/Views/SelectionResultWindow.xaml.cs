@@ -17,7 +17,7 @@ public partial class SelectionResultWindow : Window
     {
         InitializeComponent();
         DataContext = model;
-        WindowSupport.MakeNonActivating(this);
+        // 显示时不抢焦点，但点击后允许激活，以便选择文本并使用键盘复制。
 
         // 默认不固定：点击面板外部就会关闭（对应 Mac 版默认固定，Windows 版按使用习惯改成不固定）。
         pinned = model.Settings.Store.GetBool(PreferenceKeys.PinSelectionPanelOnTop) ?? false;
